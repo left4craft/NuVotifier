@@ -5,16 +5,12 @@ import org.spongepowered.plugin.metadata.model.PluginDependency
 plugins {
     `java-library`
     id("org.spongepowered.gradle.plugin")
-    id("net.kyori.blossom")
 }
 
 applyPlatformAndCoreConfiguration()
 applyCommonArtifactoryConfig()
 applyShadowConfiguration()
-
-blossom {
-    replaceToken("@version@", project.ext["internalVersion"])
-}
+applyVersionTokenReplacement()
 
 sponge {
     apiVersion("7.2.0")

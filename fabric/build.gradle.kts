@@ -1,12 +1,11 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
-import net.fabricmc.loom.task.RemapJarTask
 
 plugins {
     `java-library`
-    id("fabric-loom")
+    id("net.fabricmc.fabric-loom")
 }
 
-applyPlatformAndCoreConfiguration()
+applyPlatformAndCoreConfiguration(javaRelease = 25)
 applyCommonArtifactoryConfig()
 applyShadowConfiguration()
 
@@ -15,9 +14,9 @@ configurations {
 }
 
 dependencies {
-    minecraft("com.mojang:minecraft:1.19.4")
-    mappings(loom.officialMojangMappings())
-    modImplementation("net.fabricmc:fabric-loader:0.14.19")
+    minecraft("com.mojang:minecraft:26.2")
+    // Minecraft 26.x ships unobfuscated - no mappings and no mod remapping needed
+    "implementation"("net.fabricmc:fabric-loader:0.19.3")
 
     // Make a set of all api modules we wish to use
     setOf(
@@ -27,12 +26,12 @@ dependencies {
         "fabric-networking-api-v1"
     ).forEach {
         // Add each module as a dependency
-        modImplementation(fabricApi.module(it, "0.80.0+1.19.4"))
+        "implementation"(fabricApi.module(it, "0.157.0+26.2"))
     }
 
     "implementation"("org.yaml:snakeyaml:2.6")
-    "modImplementation"("me.lucko:fabric-permissions-api:0.3.1")
-    "include"("me.lucko:fabric-permissions-api:0.3.1")
+    "implementation"("me.lucko:fabric-permissions-api:0.7.0")
+    "include"("me.lucko:fabric-permissions-api:0.7.0")
 
 
     "api"(project(":nuvotifier-api"))
@@ -43,32 +42,21 @@ tasks.named<Copy>("processResources") {
     val internalVersion = project.ext["internalVersion"]
     inputs.property("internalVersion", internalVersion)
     filesMatching("fabric.mod.json") {
-        expand("internalVersion" to internalVersion)
+        expand(mapOf("internalVersion" to internalVersion))
     }
 }
 
 tasks.named<ShadowJar>("shadowJar") {
     configurations = listOf(project.configurations["shadeOnly"], project.configurations["runtimeClasspath"])
 
-    archiveClassifier.set("dist-dev")
-
+    relocate("org.yaml", "com.vexsoftware.votifier.libs.org.yaml")
     dependencies {
-        relocate("org.yaml", "com.vexsoftware.votifier.libs.org.yaml")
         include(dependency(":nuvotifier-api"))
         include(dependency(":nuvotifier-common"))
         include(dependency("org.yaml:snakeyaml:"))
     }
-    exclude("mappings/mappings.tiny")
-}
-
-tasks.register<RemapJarTask>("remapShadowJar") {
-    val shadowJar = tasks.getByName<ShadowJar>("shadowJar")
-    dependsOn(shadowJar)
-    inputFile.set(shadowJar.archiveFile)
-    archiveFileName.set(shadowJar.archiveFileName.get().replace(Regex("-dev\\.jar$"), ".jar"))
-    addNestedDependencies.set(true)
 }
 
 tasks.named("assemble").configure {
-    dependsOn("remapShadowJar")
+    dependsOn("shadowJar")
 }

@@ -2,16 +2,12 @@ import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 
 plugins {
     `java-library`
-    id("net.kyori.blossom")
 }
 
-applyPlatformAndCoreConfiguration()
+applyPlatformAndCoreConfiguration(javaRelease = 25)
 applyCommonArtifactoryConfig()
 applyShadowConfiguration()
-
-blossom {
-    replaceToken("@version@", project.ext["internalVersion"])
-}
+applyVersionTokenReplacement()
 
 repositories {
     maven {

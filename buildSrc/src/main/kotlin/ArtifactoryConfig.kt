@@ -16,20 +16,20 @@ fun Project.applyRootArtifactoryConfig() {
 
     apply(plugin = "com.jfrog.artifactory")
     configure<ArtifactoryPluginConvention> {
-        setContextUrl("${project.property(ARTIFACTORY_CONTEXT_URL)}")
-        clientConfig.publisher.run {
-            repoKey = when {
-                "${project.version}".contains("SNAPSHOT") -> "private"
-                else -> "public"
+        publish {
+            contextUrl = "${project.property(ARTIFACTORY_CONTEXT_URL)}"
+            repository {
+                repoKey = when {
+                    "${project.version}".contains("SNAPSHOT") -> "private"
+                    else -> "public"
+                }
+                username = "${project.property(ARTIFACTORY_USER)}"
+                password = "${project.property(ARTIFACTORY_PASSWORD)}"
             }
-            username = "${project.property(ARTIFACTORY_USER)}"
-            password = "${project.property(ARTIFACTORY_PASSWORD)}"
-            isMaven = true
-            isIvy = false
         }
     }
     tasks.named<ArtifactoryTask>("artifactoryPublish") {
-        isSkip = true
+        skip = true
     }
 }
 

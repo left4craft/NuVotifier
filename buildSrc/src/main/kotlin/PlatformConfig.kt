@@ -5,7 +5,7 @@ import org.gradle.kotlin.dsl.apply
 import org.gradle.kotlin.dsl.get
 import org.gradle.kotlin.dsl.named
 
-fun Project.applyPlatformAndCoreConfiguration(javaRelease: Int = 8) {
+fun Project.applyPlatformAndCoreConfiguration(javaRelease: Int = 17) {
     applyCommonConfiguration()
     apply(plugin = "java")
     apply(plugin = "maven-publish")
@@ -20,14 +20,14 @@ fun Project.applyPlatformAndCoreConfiguration(javaRelease: Int = 8) {
 }
 
 fun Project.applyShadowConfiguration() {
-    apply(plugin = "com.github.johnrengelman.shadow")
+    apply(plugin = "com.gradleup.shadow")
     tasks.named<ShadowJar>("shadowJar") {
         archiveClassifier.set("dist")
         dependencies {
             include(project(":nuvotifier-api"))
             include(project(":nuvotifier-common"))
 
-            exclude("com.google.code.findbugs:jsr305")
+            exclude(dependency("com.google.code.findbugs:jsr305"))
         }
         exclude("GradleStart**")
         exclude(".cache")
