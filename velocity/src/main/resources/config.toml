@@ -10,6 +10,12 @@ port = 8192
 # using NuVotifier's proxy forwarding mechanism, enabling this option will increase your server's security.
 disable-v1-protocol = false
 
+# Setting this option to true will enable support for the PROXY protocol (v1 and v2) on the vote listener. Enable this
+# if NuVotifier is behind a proxy or load balancer (such as HAProxy configured with 'send-proxy') so the real voter
+# address shows up in logs instead of the proxy's address. When enabled, ALL connections must start with a PROXY
+# protocol header - direct connections that do not send one will be rejected.
+proxy-protocol = false
+
 # All tokens, labeled by the serviceName of each server list.
 [tokens]
 # Default token for all server lists, if another isn't supplied.

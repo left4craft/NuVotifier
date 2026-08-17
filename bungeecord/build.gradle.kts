@@ -11,7 +11,11 @@ applyShadowConfiguration()
 repositories {
     maven {
         name = "bungeecord"
-        url = uri("https://oss.sonatype.org/content/repositories/snapshots/")
+        url = uri("https://central.sonatype.com/repository/maven-snapshots/")
+    }
+    maven {
+        name = "minecraft-libraries"
+        url = uri("https://libraries.minecraft.net/")
     }
 }
 
@@ -20,7 +24,7 @@ configurations {
 }
 
 dependencies {
-    "compileOnly"("net.md-5:bungeecord-api:1.18-R0.1-SNAPSHOT")
+    "compileOnly"("net.md-5:bungeecord-api:26.1-R0.1-SNAPSHOT")
     "api"(project(":nuvotifier-api"))
     "api"(project(":nuvotifier-common"))
 }

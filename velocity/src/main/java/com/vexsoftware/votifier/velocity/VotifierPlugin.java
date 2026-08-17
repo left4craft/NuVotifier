@@ -123,7 +123,14 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
             logger.info("------------------------------------------------------------------------------");
         }
 
-        this.bootstrap = new VotifierServerBootstrap(host, port, this, disablev1);
+        final boolean proxyProtocol = config.getBoolean("proxy-protocol", false);
+        if (proxyProtocol) {
+            logger.info("Expecting PROXY protocol headers on incoming vote connections. Only connections from a");
+            logger.info("proxy or load balancer sending a PROXY protocol header (e.g. HAProxy with send-proxy)");
+            logger.info("will be accepted.");
+        }
+
+        this.bootstrap = new VotifierServerBootstrap(host, port, this, disablev1, proxyProtocol);
         this.bootstrap.start(err -> {
         });
 

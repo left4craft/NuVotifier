@@ -1,5 +1,6 @@
 package com.vexsoftware.votifier.net;
 
+import com.vexsoftware.votifier.net.protocol.HAProxyMessageHandler;
 import com.vexsoftware.votifier.net.protocol.VoteInboundHandler;
 import com.vexsoftware.votifier.net.protocol.VotifierGreetingHandler;
 import com.vexsoftware.votifier.net.protocol.VotifierProtocolDifferentiator;
@@ -20,6 +21,7 @@ import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
+import io.netty.handler.codec.haproxy.HAProxyMessageDecoder;
 import io.netty.util.concurrent.FastThreadLocalThread;
 import io.netty.util.concurrent.GlobalEventExecutor;
 
@@ -40,14 +42,20 @@ public class VotifierServerBootstrap {
     private final EventLoopGroup eventLoopGroup;
     private final VotifierPlugin plugin;
     private final boolean v1Disable;
+    private final boolean proxyProtocol;
 
     private Channel serverChannel;
 
     public VotifierServerBootstrap(String host, int port, VotifierPlugin plugin, boolean v1Disable) {
+        this(host, port, plugin, v1Disable, false);
+    }
+
+    public VotifierServerBootstrap(String host, int port, VotifierPlugin plugin, boolean v1Disable, boolean proxyProtocol) {
         this.host = host;
         this.port = port;
         this.plugin = plugin;
         this.v1Disable = v1Disable;
+        this.proxyProtocol = proxyProtocol;
         if (USE_EPOLL) {
             this.bossLoopGroup = new EpollEventLoopGroup(1, createThreadFactory("Votifier epoll boss"));
             this.eventLoopGroup = new EpollEventLoopGroup(3, createThreadFactory("Votifier epoll worker"));
@@ -80,6 +88,10 @@ public class VotifierServerBootstrap {
                     protected void initChannel(SocketChannel channel) {
                         channel.attr(VotifierSession.KEY).set(new VotifierSession());
                         channel.attr(VotifierPlugin.KEY).set(plugin);
+                        if (proxyProtocol) {
+                            channel.pipeline().addLast("haproxyDecoder", new HAProxyMessageDecoder());
+                            channel.pipeline().addLast("haproxyHandler", new HAProxyMessageHandler());
+                        }
                         channel.pipeline().addLast("greetingHandler", VotifierGreetingHandler.INSTANCE);
                         channel.pipeline().addLast("protocolDifferentiator", new VotifierProtocolDifferentiator(false, !v1Disable));
                         channel.pipeline().addLast("voteHandler", voteInboundHandler);

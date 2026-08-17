@@ -2,6 +2,7 @@ package com.vexsoftware.votifier.net.protocol;
 
 import com.vexsoftware.votifier.platform.VotifierPlugin;
 import com.vexsoftware.votifier.model.Vote;
+import com.vexsoftware.votifier.net.VotifierSession;
 import com.vexsoftware.votifier.net.protocol.v1crypto.RSA;
 import com.vexsoftware.votifier.util.QuietException;
 import io.netty.buffer.ByteBuf;
@@ -31,7 +32,7 @@ public class VotifierProtocol1Decoder extends ByteToMessageDecoder {
 
         if (buf.readableBytes() > 256) {
             // They sent too much data.
-            throw new QuietException("Could not decrypt data from " + ctx.channel().remoteAddress() + " as it is too long. Attack?");
+            throw new QuietException("Could not decrypt data from " + VotifierSession.getRemoteAddress(ctx.channel()) + " as it is too long. Attack?");
         }
 
         byte[] block = ByteBufUtil.getBytes(buf);
@@ -43,9 +44,9 @@ public class VotifierProtocol1Decoder extends ByteToMessageDecoder {
             block = RSA.decrypt(block, plugin.getProtocolV1Key().getPrivate());
         } catch (Exception e) {
             if (plugin.isDebug()) {
-                throw new CorruptedFrameException("Could not decrypt data from " + ctx.channel().remoteAddress() + ". Make sure the public key on the list is correct.", e);
+                throw new CorruptedFrameException("Could not decrypt data from " + VotifierSession.getRemoteAddress(ctx.channel()) + ". Make sure the public key on the list is correct.", e);
             } else {
-                throw new QuietException("Could not decrypt data from " + ctx.channel().remoteAddress() + ". Make sure the public key on the list is correct.");
+                throw new QuietException("Could not decrypt data from " + VotifierSession.getRemoteAddress(ctx.channel()) + ". Make sure the public key on the list is correct.");
             }
         }
 
