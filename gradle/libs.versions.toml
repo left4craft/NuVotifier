@@ -1,0 +1,9 @@
+# The servers' APIs, exact so that we never compile against something newer than they run. left4ops moves them.
+[versions]
+# Only its Minecraft version matters.
+paper = "26.3.build.278-stable"
+velocity = "4.4.1"
+
+[libraries]
+paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
+velocity-api = { module = "com.velocitypowered:velocity-api", version.ref = "velocity" }

@@ -1,8 +1,5 @@
-plugins {
-    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
-}
-
 rootProject.name = "nuvotifier"
+apply(from = "gradle/locking.settings.gradle.kts")
 
 include("nuvotifier-api")
 project(":nuvotifier-api").projectDir = file("api")

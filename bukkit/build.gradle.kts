@@ -5,13 +5,13 @@ plugins {
 }
 
 applyPlatformAndCoreConfiguration(javaRelease = 25)
-applyCommonArtifactoryConfig()
 applyShadowConfiguration()
+applyCommonArtifactoryConfig()
 
 repositories {
-    maven {
-        name = "paper"
-        url = uri("https://repo.papermc.io/repository/maven-public/")
+    exclusiveContent {
+        forRepository { maven("https://repo.papermc.io/repository/maven-public/") }
+        filter { includeGroupAndSubgroups("io.papermc"); includeGroup("com.mojang"); includeGroup("net.md-5") }
     }
 }
 
@@ -20,7 +20,7 @@ configurations {
 }
 
 dependencies {
-    "compileOnly"("io.papermc.paper:paper-api:26.2.build.112-stable")
+    "compileOnly"(libs.paper.api)
     "api"(project(":nuvotifier-api"))
     "api"(project(":nuvotifier-common"))
 }

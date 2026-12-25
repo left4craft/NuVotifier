@@ -5,17 +5,13 @@ plugins {
 }
 
 applyPlatformAndCoreConfiguration()
-applyCommonArtifactoryConfig()
 applyShadowConfiguration()
+applyCommonArtifactoryConfig()
 
 repositories {
-    maven {
-        name = "bungeecord"
-        url = uri("https://central.sonatype.com/repository/maven-snapshots/")
-    }
-    maven {
-        name = "minecraft-libraries"
-        url = uri("https://libraries.minecraft.net/")
+    exclusiveContent {
+        forRepository { maven("https://libraries.minecraft.net/") }
+        filter { includeGroup("com.mojang") }
     }
 }
 
@@ -24,7 +20,7 @@ configurations {
 }
 
 dependencies {
-    "compileOnly"("net.md-5:bungeecord-api:26.1-R0.1-SNAPSHOT")
+    "compileOnly"("net.md-5:bungeecord-api:1.21-R0.4")
     "api"(project(":nuvotifier-api"))
     "api"(project(":nuvotifier-common"))
 }

@@ -6,17 +6,20 @@ plugins {
 }
 
 applyPlatformAndCoreConfiguration(javaRelease = 25)
-applyCommonArtifactoryConfig()
 applyShadowConfiguration()
+applyCommonArtifactoryConfig()
 
 configurations {
     compileClasspath.get().extendsFrom(create("shadeOnly"))
+    // No lockfile, so name only exact versions here. It would hold all of Minecraft's own libraries, which differ between
+    // Mac and Linux and which we don't ship. Only the test libraries every project gets float, and there are no tests.
+    all { resolutionStrategy.deactivateDependencyLocking() }
 }
 
 dependencies {
     minecraft("com.mojang:minecraft:26.2")
     // Minecraft 26.x ships unobfuscated - no mappings and no mod remapping needed
-    "implementation"("net.fabricmc:fabric-loader:0.19.3")
+    "compileOnly"("net.fabricmc:fabric-loader:0.19.3")
 
     // Make a set of all api modules we wish to use
     setOf(
@@ -26,10 +29,10 @@ dependencies {
         "fabric-networking-api-v1"
     ).forEach {
         // Add each module as a dependency
-        "implementation"(fabricApi.module(it, "0.157.0+26.2"))
+        "compileOnly"(fabricApi.module(it, "0.157.0+26.2"))
     }
 
-    "implementation"("org.yaml:snakeyaml:2.6")
+    "implementation"("org.yaml:snakeyaml:2.7")
     "implementation"("me.lucko:fabric-permissions-api:0.7.0")
     "include"("me.lucko:fabric-permissions-api:0.7.0")
 

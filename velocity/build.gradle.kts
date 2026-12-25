@@ -5,14 +5,14 @@ plugins {
 }
 
 applyPlatformAndCoreConfiguration(javaRelease = 25)
-applyCommonArtifactoryConfig()
 applyShadowConfiguration()
+applyCommonArtifactoryConfig()
 applyVersionTokenReplacement()
 
 repositories {
-    maven {
-        name = "velocity"
-        url = uri("https://repo.papermc.io/repository/maven-public/")
+    exclusiveContent {
+        forRepository { maven("https://repo.papermc.io/repository/maven-public/") }
+        filter { includeGroupAndSubgroups("com.velocitypowered"); includeGroup("com.mojang") }
     }
 }
 
@@ -21,8 +21,8 @@ configurations {
 }
 
 dependencies {
-    compileOnly("com.velocitypowered:velocity-api:${Versions.VELOCITY}")
-    annotationProcessor("com.velocitypowered:velocity-api:${Versions.VELOCITY}")
+    compileOnly(libs.velocity.api)
+    annotationProcessor(libs.velocity.api)
 
     "api"(project(":nuvotifier-api"))
     "api"(project(":nuvotifier-common"))

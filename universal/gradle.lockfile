@@ -1,0 +1,21 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+# To regenerate this file, run: ./gradlew :nuvotifier-universal:dependencies --write-locks
+com.google.code.findbugs:jsr305:3.0.2=compileClasspath,testCompileClasspath,testRuntimeClasspath
+me.lucko:fabric-permissions-api:0.7.0=runtimeClasspath,testRuntimeClasspath
+net.bytebuddy:byte-buddy-agent:1.18.17=testCompileClasspath,testRuntimeClasspath
+net.bytebuddy:byte-buddy:1.18.17=testCompileClasspath,testRuntimeClasspath
+org.apiguardian:apiguardian-api:1.1.2=testCompileClasspath
+org.junit.jupiter:junit-jupiter-api:5.14.5=testCompileClasspath,testRuntimeClasspath
+org.junit.jupiter:junit-jupiter-engine:5.14.5=testRuntimeClasspath
+org.junit.jupiter:junit-jupiter-params:5.14.5=testCompileClasspath,testRuntimeClasspath
+org.junit.platform:junit-platform-commons:1.14.5=testCompileClasspath,testRuntimeClasspath
+org.junit.platform:junit-platform-engine:1.14.5=testRuntimeClasspath
+org.junit.platform:junit-platform-launcher:1.14.5=testRuntimeClasspath
+org.junit:junit-bom:5.14.5=testCompileClasspath,testRuntimeClasspath
+org.mockito:mockito-core:5.25.0=testCompileClasspath,testRuntimeClasspath
+org.mockito:mockito-junit-jupiter:5.25.0=testCompileClasspath,testRuntimeClasspath
+org.opentest4j:opentest4j:1.3.0=testCompileClasspath,testRuntimeClasspath
+org.yaml:snakeyaml:2.7=runtimeClasspath,testRuntimeClasspath
+empty=annotationProcessor,shadeOnly,shadow,testAnnotationProcessor

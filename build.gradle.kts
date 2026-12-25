@@ -24,3 +24,6 @@ if (!project.hasProperty("gitCommitHash")) {
         "no.git.id"
     }
 }
+
+// So that `./gradlew dependencies --write-locks` covers every subproject and buildSrc.
+tasks.named("dependencies") { dependsOn(subprojects.map { "${it.path}:dependencies" }) }

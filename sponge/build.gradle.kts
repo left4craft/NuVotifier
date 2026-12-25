@@ -8,8 +8,8 @@ plugins {
 }
 
 applyPlatformAndCoreConfiguration()
-applyCommonArtifactoryConfig()
 applyShadowConfiguration()
+applyCommonArtifactoryConfig()
 applyVersionTokenReplacement()
 
 sponge {
@@ -40,19 +40,13 @@ sponge {
     }
 }
 
-repositories {
-    maven {
-        name = "sponge"
-        url = uri("https://repo.spongepowered.org/maven/")
-    }
-}
-
 configurations {
     compileClasspath.get().extendsFrom(create("shadeOnly"))
 }
 
 dependencies {
     compileOnly("org.spongepowered:spongeapi:7.2.0")
+    annotationProcessor("org.spongepowered:spongeapi:7.2.0") // writes mcmod.info
 
     "api"(project(":nuvotifier-api"))
     "api"(project(":nuvotifier-common"))

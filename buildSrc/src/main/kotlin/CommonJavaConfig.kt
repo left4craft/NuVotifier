@@ -33,6 +33,9 @@ fun Project.applyCommonJavaConfiguration(sourcesJar: Boolean, javaRelease: Int =
         useJUnitPlatform()
     }
 
+    // The servers bring Netty and Gson, the tests don't.
+    configurations["testImplementation"].extendsFrom(configurations["compileOnly"])
+
     dependencies {
         "compileOnly"("com.google.code.findbugs:jsr305:${Versions.FINDBUGS}")
         "testImplementation"("org.junit.jupiter:junit-jupiter-api:${Versions.JUNIT}")
