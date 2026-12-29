@@ -28,7 +28,8 @@ public class MemoryVoteCache implements VoteCache {
     private final ScheduledVotifierTask sweepTask;
 
     public MemoryVoteCache(VotifierPlugin p, long voteTTL) {
-        voteCache = new HashMap<>();
+        // The proxies ignore case in server names, so votes under another spelling belong to the same server.
+        voteCache = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         playerVoteCache = new HashMap<>();
 
         this.plugin = p;
@@ -64,7 +65,7 @@ public class MemoryVoteCache implements VoteCache {
         if (player == null) throw new NullPointerException();
         cacheLock.lock();
         try {
-            playerVoteCache.computeIfAbsent(player, k -> new HashSet<>()).add(withTimestamp(v));
+            playerVoteCache.computeIfAbsent(playerKey(player), k -> new HashSet<>()).add(withTimestamp(v));
         } finally {
             cacheLock.unlock();
         }
@@ -75,7 +76,7 @@ public class MemoryVoteCache implements VoteCache {
         if (player == null) throw new NullPointerException();
         cacheLock.lock();
         try {
-            Collection<VoteWithRecordedTimestamp> playerVotes = playerVoteCache.remove(player);
+            Collection<VoteWithRecordedTimestamp> playerVotes = playerVoteCache.remove(playerKey(player));
             if (playerVotes != null) {
                 return new HashSet<>(playerVotes);
             } else {
@@ -194,6 +195,11 @@ public class MemoryVoteCache implements VoteCache {
                 }
             }
         }
+    }
+
+    // Voting sites pass on the name as typed, so its case can differ from the real name.
+    protected static String playerKey(String player) {
+        return player.toLowerCase(Locale.ROOT);
     }
 
     private static VoteWithRecordedTimestamp withTimestamp(Vote v) {

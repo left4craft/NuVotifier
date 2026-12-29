@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -206,7 +207,7 @@ public abstract class AbstractPluginMessagingForwardingSource implements Forward
     protected void handlePlayerSwitch(BackendServer server, String playerName) {
         synchronized (lifecycleLock) {
             if (halted || cache == null) return;
-            String identifier = "player '" + LogEscaper.escape(playerName) + "'";
+            String identifier = "player '" + LogEscaper.escape(playerName.toLowerCase(Locale.ROOT)) + "'";
             cancelReplay(identifier); // Votes on their way to the previous server follow the player.
             if (!isAllowed(server.getName())) return;
 

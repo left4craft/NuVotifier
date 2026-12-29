@@ -1,6 +1,7 @@
 package com.vexsoftware.votifier;
 
 import com.vexsoftware.votifier.net.VotifierServerBootstrap;
+import com.vexsoftware.votifier.util.KeyCreator;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.junit.jupiter.api.Test;
@@ -11,11 +12,13 @@ import org.mockito.MockedStatic;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Set;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.*;
 
 public class NuVotifierBukkitTest {
@@ -65,6 +68,56 @@ public class NuVotifierBukkitTest {
             Files.writeString(dir.resolve("config.yml"), "port: -1\n");
             assertTrue(plugin.reload());
             assertNotLogged(logger);
+        }
+    }
+
+    @Test
+    public void testTokenNamesWithDots() throws IOException {
+        NuVotifierBukkit plugin = mock(NuVotifierBukkit.class, CALLS_REAL_METHODS);
+        Logger logger = mock(Logger.class);
+        doReturn(dir.toFile()).when(plugin).getDataFolder();
+        doReturn(logger).when(plugin).getLogger();
+
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getServer).thenReturn(mock(Server.class));
+
+            load(plugin, "{default: a, minecraft-server-list: c, minecraft-server-list.com: b, www.site.org: 123, list.net: [SECRET]}");
+            assertEquals(Map.of("default", KeyCreator.createKeyFrom("a"),
+                    "minecraft-server-list", KeyCreator.createKeyFrom("c"),
+                    "minecraft-server-list.com", KeyCreator.createKeyFrom("b"),
+                    "www.site.org", KeyCreator.createKeyFrom("123")), plugin.getTokens());
+            verify(logger).warning(contains("list.net"));
+            assertFalse(mockingDetails(logger).getInvocations().toString().contains("SECRET"));
+        }
+    }
+
+    @Test
+    public void testUnreadableConfigFailsTheLoad() throws IOException {
+        NuVotifierBukkit plugin = mock(NuVotifierBukkit.class, CALLS_REAL_METHODS);
+        Logger logger = mock(Logger.class);
+        Logger bukkitLogger = mock(Logger.class);
+        doReturn(dir.toFile()).when(plugin).getDataFolder();
+        doReturn(logger).when(plugin).getLogger();
+
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class);
+             MockedConstruction<VotifierServerBootstrap> bootstraps = mockConstruction(VotifierServerBootstrap.class)) {
+            bukkit.when(Bukkit::getServer).thenReturn(mock(Server.class));
+            bukkit.when(Bukkit::getLogger).thenReturn(bukkitLogger);
+
+            String config = "tokens:\n  default: SECRET: x\n";
+            Files.writeString(dir.resolve("config.yml"), config);
+            assertFalse(plugin.reload());
+            assertEquals(config, Files.readString(dir.resolve("config.yml")));
+            assertTrue(bootstraps.constructed().isEmpty());
+            verify(logger).severe("Unable to read config.yml, see line 2, column 18.");
+            assertFalse(mockingDetails(logger).getInvocations().toString().contains("SECRET"));
+
+            // A folder cannot be read either.
+            Files.delete(dir.resolve("config.yml"));
+            Files.createDirectory(dir.resolve("config.yml"));
+            assertFalse(plugin.reload());
+            assertTrue(bootstraps.constructed().isEmpty());
+            verifyNoInteractions(bukkitLogger);
         }
     }
 

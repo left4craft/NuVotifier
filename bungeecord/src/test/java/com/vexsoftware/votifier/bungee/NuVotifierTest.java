@@ -6,6 +6,7 @@ import com.vexsoftware.votifier.net.VotifierSession;
 import com.vexsoftware.votifier.support.forwarding.ReloadableVoteSource;
 import com.vexsoftware.votifier.support.forwarding.ServerFilter;
 import com.vexsoftware.votifier.support.forwarding.cache.VoteCache;
+import com.vexsoftware.votifier.util.KeyCreator;
 import net.md_5.bungee.api.ProxyServer;
 import net.md_5.bungee.api.config.ServerInfo;
 import net.md_5.bungee.api.connection.Connection;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
@@ -23,7 +25,9 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.Key;
 import java.util.Collections;
+import java.util.Map;
 import java.util.Set;
 import java.util.logging.Logger;
 
@@ -31,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.*;
 
 public class NuVotifierTest {
@@ -93,6 +98,36 @@ public class NuVotifierTest {
     }
 
     @Test
+    public void testTokenNamesWithDots() throws IOException {
+        Logger logger = mock(Logger.class);
+        doReturn(logger).when(plugin).getLogger();
+
+        load("{default: a, minecraft-server-list.com: b, www.site.org: 123, list.net: [SECRET]}");
+        assertEquals(Map.of("default", KeyCreator.createKeyFrom("a"),
+                "minecraft-server-list.com", KeyCreator.createKeyFrom("b"),
+                "www.site.org", KeyCreator.createKeyFrom("123")), plugin.getTokens());
+        verify(logger).warning(contains("list.net"));
+        assertFalse(mockingDetails(logger).getInvocations().toString().contains("SECRET"));
+    }
+
+    @Test
+    public void testUnreadableConfigIsNotQuoted() throws IOException {
+        Files.writeString(dir.resolve("config.yml"), "tokens:\n  default: SECRET: x\n");
+        // BungeeCord logs what the start throws, reload() what loading throws.
+        Exception onStart = assertThrows(RuntimeException.class, plugin::onEnable);
+        assertEquals("Unable to read config.yml, see line 2, column 18.", onStart.getMessage());
+        assertNull(onStart.getCause());
+
+        Logger logger = mock(Logger.class);
+        doReturn(logger).when(plugin).getLogger();
+        assertFalse(plugin.reload());
+        ArgumentCaptor<Throwable> onReload = ArgumentCaptor.forClass(Throwable.class);
+        verify(logger).log(any(), anyString(), onReload.capture());
+        assertEquals(onStart.getMessage(), onReload.getValue().getMessage());
+        assertNull(onReload.getValue().getCause());
+    }
+
+    @Test
     public void testFailedFirstStartLeavesNoOpenPort() throws IOException {
         writeForwarding("memory");
         doThrow(new IllegalStateException()).when(proxy.getPluginManager())
@@ -109,6 +144,24 @@ public class NuVotifierTest {
         plugin.onEnable();
 
         verify(proxy.getPluginManager()).registerListener(plugin, guard);
+        assertNotLogged(logger);
+    }
+
+    @Test
+    public void testMissingTokenIsGenerated() throws IOException {
+        Logger logger = mock(Logger.class);
+        doReturn(logger).when(plugin).getLogger();
+        Files.writeString(dir.resolve("config.yml"), "port: 0\n");
+        assertTrue(plugin.reload());
+
+        assertEquals(Set.of("default"), plugin.getTokens().keySet());
+        assertNotLogged(logger);
+        Map<String, Key> tokens = plugin.getTokens();
+        assertTrue(plugin.reload());
+        assertEquals(tokens, plugin.getTokens());
+    }
+
+    private void assertNotLogged(Logger logger) throws IOException {
         String token = Files.readAllLines(dir.resolve("config.yml")).stream()
                 .filter(line -> line.startsWith("  default: "))
                 .map(line -> line.substring("  default: ".length()))
@@ -187,8 +240,8 @@ public class NuVotifierTest {
 
     @Test
     public void testChannelIsBlockedEvenIfLoadingFails() throws IOException {
-        // A token without a value fails the load.
-        Files.writeString(dir.resolve("config.yml"), "tokens: {site: null}\nforwarding:\n  method: pluginMessaging\n"
+        // An empty token fails the load.
+        Files.writeString(dir.resolve("config.yml"), "tokens: {site: ''}\nforwarding:\n  method: pluginMessaging\n"
                 + "  pluginMessaging:\n    channel: nuvotifier:votes\n");
         assertFalse(plugin.reload());
         assertTrue(pluginMessage("nuvotifier:votes").isCancelled());

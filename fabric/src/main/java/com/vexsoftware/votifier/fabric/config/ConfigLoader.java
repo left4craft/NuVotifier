@@ -1,6 +1,7 @@
 package com.vexsoftware.votifier.fabric.config;
 
 import com.vexsoftware.votifier.fabric.NuVotifier;
+import com.vexsoftware.votifier.util.ConfigErrors;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.nodes.Tag;
@@ -31,8 +32,8 @@ public class ConfigLoader {
         }
         // Do not carry on with the previous configuration if this one cannot be read.
         fabricConfig = null;
+        File config = new File(pl.getConfigDir(), "nuvotifier.yml");
         try {
-            File config = new File(pl.getConfigDir(), "nuvotifier.yml");
             if (!config.exists()) {
                 if (!config.createNewFile()) {
                     throw new IOException("Unable to create the config file at " + config);
@@ -42,9 +43,14 @@ public class ConfigLoader {
                 yaml.dump(new FabricConfig(), fileWriter);
                 fileWriter.flush();
             }
+        } catch (Exception e) {
+            NuVotifier.LOGGER.error("Could not create config.", e);
+            return;
+        }
+        try {
             fabricConfig = yaml.loadAs(Files.newInputStream(config.toPath()), FabricConfig.class);
         } catch (Exception e) {
-            NuVotifier.LOGGER.error("Could not load config.", e);
+            NuVotifier.LOGGER.error(ConfigErrors.describe("nuvotifier.yml", e));
         }
     }
 
