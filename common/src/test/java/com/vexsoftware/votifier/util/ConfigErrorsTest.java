@@ -22,6 +22,26 @@ public class ConfigErrorsTest {
     public void testTomlPosition() {
         assertEquals("Unable to read config.toml, see line 2.", ConfigErrors.describe("config.toml",
                 new IllegalStateException("Invalid value on line 2: site = SECRET on line 5")));
+        // The two messages with the name of the key before the line.
+        assertEquals("Unable to read config.toml, see line 2.", ConfigErrors.describe("config.toml",
+                new IllegalStateException("\"site on line 123\" becomes a heterogeneous array on line 2")));
+        assertEquals("Unable to read config.toml, see line 2.", ConfigErrors.describe("config.toml",
+                new IllegalStateException("Invalid text after key \"site on line 123\" on line 2. Make sure to terminate the value or add a comment (#).")));
+        // Only the first of several errors.
+        assertEquals("Unable to read config.toml, see line 2.", ConfigErrors.describe("config.toml",
+                new IllegalStateException("Duplicate key on line 2: a\nInvalid value on line 3: b = SECRET on line 5")));
+    }
+
+    @Test
+    public void testYamlOffset() {
+        // Like SnakeYAML's ReaderException, whose message has no position.
+        Exception error = new RuntimeException("special characters are not allowed") {
+            @Override
+            public String toString() {
+                return "unacceptable code point 'x' (0x1) special characters are not allowed\nin \"'reader'\", position 22";
+            }
+        };
+        assertEquals("Unable to read config.yml, see position 22.", ConfigErrors.describe("config.yml", new IOException(error)));
     }
 
     @Test

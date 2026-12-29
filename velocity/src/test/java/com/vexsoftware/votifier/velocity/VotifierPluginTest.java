@@ -264,7 +264,9 @@ public class VotifierPluginTest {
         when(hub.getServerInfo()).thenReturn(new ServerInfo("Hub", new InetSocketAddress("127.0.0.1", 1)));
 
         VoteCache cache = mock(VoteCache.class);
-        ServerConnectedEvent event = new ServerConnectedEvent(mock(Player.class), hub, null);
+        Player player = mock(Player.class);
+        when(player.getUsername()).thenReturn("player");
+        ServerConnectedEvent event = new ServerConnectedEvent(player, hub, null);
         new PluginMessagingForwardingSource("nuvotifier:votes",
                 new ServerFilter(Collections.singleton("Hub"), false), plugin, cache, 5).onServerConnected(event);
         verify(cache, never()).evict(any());

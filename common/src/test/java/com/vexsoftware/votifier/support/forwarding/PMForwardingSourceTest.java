@@ -173,7 +173,7 @@ public class PMForwardingSourceTest {
         for (int i = 0; i < 7; i++) cache.addToCachePlayer(new Vote("site", "player", "address", "" + i), "player");
 
         TestSource source = source(cache, "limbo");
-        source.handlePlayerSwitch(lobby, "player");
+        source.handlePlayerSwitch(lobby, "Player");
         scheduler.runNextDelayed();
         assertEquals(5, countVotes(lobby));
 
