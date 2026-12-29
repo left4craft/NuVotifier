@@ -20,6 +20,7 @@ package com.vexsoftware.votifier.model;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.vexsoftware.votifier.util.LogEscaper;
 
 import java.util.Arrays;
 import java.util.Base64;
@@ -95,6 +96,10 @@ public class Vote {
             additionalData = Base64.getDecoder().decode(jsonObject.get("additionalData").getAsString());
     }
 
+    /**
+     * Describes the vote for logs. The fields come from the voting site, so they are escaped here. Use the getters for
+     * the original values.
+     */
     @Override
     public String toString() {
         String data;
@@ -103,8 +108,8 @@ public class Vote {
         else
             data = Base64.getEncoder().encodeToString(additionalData);
 
-        return "Vote (from:" + serviceName + " username:" + username
-                + " address:" + address + " timeStamp:" + timeStamp
+        return "Vote (from:" + LogEscaper.escape(serviceName) + " username:" + LogEscaper.escape(username)
+                + " address:" + LogEscaper.escape(address) + " timeStamp:" + LogEscaper.escape(timeStamp)
                 + " additionalData:" + data + ")";
     }
 

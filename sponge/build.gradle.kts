@@ -50,6 +50,9 @@ dependencies {
 
     "api"(project(":nuvotifier-api"))
     "api"(project(":nuvotifier-common"))
+
+    // The server brings Netty, the tests don't.
+    "testImplementation"("io.netty:netty-handler:${Versions.NETTYIO}")
 }
 
 tasks.named<Jar>("jar") {

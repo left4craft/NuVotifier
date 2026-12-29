@@ -49,6 +49,7 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.security.Key;
 import java.security.KeyPair;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.logging.Level;
@@ -77,9 +78,9 @@ public class NuVotifierBukkit extends JavaPlugin implements VoteHandler, Votifie
     private boolean debug;
 
     /**
-     * Keys used for websites.
+     * Keys used for websites. Replaced as a whole on every load, so removed tokens stop working.
      */
-    private Map<String, Key> tokens = new HashMap<>();
+    private volatile Map<String, Key> tokens = Collections.emptyMap();
 
     private ForwardingVoteSink forwardingMethod;
     private VotifierScheduler scheduler;
@@ -146,7 +147,7 @@ public class NuVotifierBukkit extends JavaPlugin implements VoteHandler, Votifie
                 getLogger().info("is available for your use. Chances are that your hosting provider will assign");
                 getLogger().info("a different port, which you need to specify in config.yml");
                 getLogger().info("------------------------------------------------------------------------------");
-                getLogger().info("Your default NuVotifier token is " + token + ".");
+                getLogger().info("Your default NuVotifier token is in config.yml, under \"tokens\".");
                 getLogger().info("You will need to provide this token when you submit your server to a voting");
                 getLogger().info("list.");
                 getLogger().info("------------------------------------------------------------------------------");
@@ -191,19 +192,20 @@ public class NuVotifierBukkit extends JavaPlugin implements VoteHandler, Votifie
         }
 
         // Load Votifier tokens.
+        Map<String, Key> newTokens = new HashMap<>();
         ConfigurationSection tokenSection = cfg.getConfigurationSection("tokens");
 
         if (tokenSection != null) {
             Map<String, Object> websites = tokenSection.getValues(false);
             for (Map.Entry<String, Object> website : websites.entrySet()) {
-                tokens.put(website.getKey(), KeyCreator.createKeyFrom(website.getValue().toString()));
+                newTokens.put(website.getKey(), KeyCreator.createKeyFrom(website.getValue().toString()));
                 getLogger().info("Loaded token for website: " + website.getKey());
             }
         } else {
             String token = TokenUtil.newToken();
             tokenSection = cfg.createSection("tokens");
             tokenSection.set("default", token);
-            tokens.put("default", KeyCreator.createKeyFrom(token));
+            newTokens.put("default", KeyCreator.createKeyFrom(token));
             try {
                 cfg.save(config);
             } catch (IOException e) {
@@ -213,11 +215,13 @@ public class NuVotifierBukkit extends JavaPlugin implements VoteHandler, Votifie
             }
             getLogger().info("------------------------------------------------------------------------------");
             getLogger().info("No tokens were found in your configuration, so we've generated one for you.");
-            getLogger().info("Your default Votifier token is " + token + ".");
+            getLogger().info("Your default Votifier token is in config.yml, under \"tokens\".");
             getLogger().info("You will need to provide this token when you submit your server to a voting");
             getLogger().info("list.");
             getLogger().info("------------------------------------------------------------------------------");
         }
+
+        tokens = Collections.unmodifiableMap(newTokens);
 
         // Initialize the receiver.
         final String host = cfg.getString("host", hostAddr);

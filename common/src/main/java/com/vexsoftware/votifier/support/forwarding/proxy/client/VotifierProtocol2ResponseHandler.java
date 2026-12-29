@@ -2,6 +2,7 @@ package com.vexsoftware.votifier.support.forwarding.proxy.client;
 
 import com.google.gson.JsonObject;
 import com.vexsoftware.votifier.util.GsonInst;
+import com.vexsoftware.votifier.util.LogEscaper;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
 
@@ -19,8 +20,9 @@ public class VotifierProtocol2ResponseHandler extends SimpleChannelInboundHandle
         if (status.equals("ok")) {
             responseHandler.onSuccess();
         } else {
-            responseHandler.onFailure(new Exception("Remote server error: " + object.get("cause").getAsString() +
-                    ": " + object.get("error").getAsString()));
+            responseHandler.onFailure(new Exception("Remote server error: " +
+                    LogEscaper.escape(object.get("cause").getAsString()) + ": " +
+                    LogEscaper.escape(object.get("error").getAsString())));
         }
         ctx.close();
     }

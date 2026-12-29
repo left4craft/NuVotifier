@@ -3,6 +3,7 @@ package com.vexsoftware.votifier.sponge.forwarding;
 import com.vexsoftware.votifier.sponge.NuVotifier;
 import com.vexsoftware.votifier.support.forwarding.AbstractPluginMessagingForwardingSink;
 import com.vexsoftware.votifier.support.forwarding.ForwardedVoteListener;
+import com.vexsoftware.votifier.util.LogEscaper;
 import org.spongepowered.api.Platform;
 import org.spongepowered.api.Sponge;
 import org.spongepowered.api.network.ChannelBinding;
@@ -46,7 +47,7 @@ public class SpongePluginMessagingForwardingSink extends AbstractPluginMessaging
         try {
             this.handlePluginMessage(msgDirBuf);
         } catch (Exception e) {
-            p.getLogger().error("There was an unknown error when processing a forwarded vote.", e);
+            p.getLogger().error("There was an unknown error when processing a forwarded vote.", LogEscaper.escape(e));
         }
     }
 }

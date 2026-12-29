@@ -5,6 +5,7 @@ import com.vexsoftware.votifier.platform.VotifierPlugin;
 import com.vexsoftware.votifier.model.Vote;
 import com.vexsoftware.votifier.net.VotifierSession;
 import com.vexsoftware.votifier.util.GsonInst;
+import com.vexsoftware.votifier.util.LogEscaper;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.CorruptedFrameException;
 import io.netty.handler.codec.MessageToMessageDecoder;
@@ -15,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -39,12 +41,14 @@ public class VotifierProtocol2Decoder extends MessageToMessageDecoder<String> {
 
         // Verify that we have keys available.
         VotifierPlugin plugin = ctx.channel().attr(VotifierPlugin.KEY).get();
-        Key key = plugin.getTokens().get(votePayload.get("serviceName").getAsString());
+        Map<String, Key> tokens = plugin.getTokens();
+        String serviceName = votePayload.get("serviceName").getAsString();
+        Key key = tokens.get(serviceName);
 
         if (key == null) {
-            key = plugin.getTokens().get("default");
+            key = tokens.get("default");
             if (key == null) {
-                throw new RuntimeException("Unknown service '" + votePayload.get("serviceName").getAsString() + "'");
+                throw new RuntimeException("Unknown service '" + LogEscaper.escape(serviceName) + "'");
             }
         }
 

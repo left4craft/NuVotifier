@@ -7,6 +7,7 @@ import com.vexsoftware.votifier.support.forwarding.proxy.client.VotifierProtocol
 import com.vexsoftware.votifier.support.forwarding.proxy.client.VotifierProtocol2HandshakeHandler;
 import com.vexsoftware.votifier.support.forwarding.proxy.client.VotifierResponseHandler;
 import com.vexsoftware.votifier.model.Vote;
+import com.vexsoftware.votifier.util.LogEscaper;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelInitializer;
@@ -99,7 +100,7 @@ public class ProxyForwardingVoteSource implements ForwardingVoteSource {
         }
 
         if (plugin.isDebug()) {
-            plugin.getPluginLogger().error(msg, cause);
+            plugin.getPluginLogger().error(msg, LogEscaper.escape(cause));
         } else {
             plugin.getPluginLogger().error(msg);
         }

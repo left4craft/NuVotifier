@@ -15,7 +15,6 @@ import com.vexsoftware.votifier.support.forwarding.ForwardingVoteSource;
 import com.vexsoftware.votifier.support.forwarding.ServerFilter;
 import com.vexsoftware.votifier.support.forwarding.cache.FileVoteCache;
 import com.vexsoftware.votifier.support.forwarding.cache.MemoryVoteCache;
-import com.vexsoftware.votifier.support.forwarding.cache.VoteCache;
 import com.vexsoftware.votifier.support.forwarding.proxy.ProxyForwardingVoteSource;
 import com.vexsoftware.votifier.model.Vote;
 import com.vexsoftware.votifier.net.VotifierSession;
@@ -68,19 +67,26 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
     private boolean debug;
 
     /**
-     * Keys used for websites.
+     * Keys used for websites. Replaced as a whole on every load, so removed tokens stop working.
      */
-    private Map<String, Key> tokens = new HashMap<>();
+    private volatile Map<String, Key> tokens = Collections.emptyMap();
 
     /**
      * Method used to forward votes to downstream servers
      */
-    private ForwardingVoteSource forwardingMethod;
+    private volatile ForwardingVoteSource forwardingMethod;
+
+    /**
+     * The cache of the current or last forwarding source. Its votes move to the next cache on reload.
+     */
+    private MemoryVoteCache voteCache;
+
+    private final ForwardingChannelGuard channelGuard = new ForwardingChannelGuard();
 
     private VotifierScheduler scheduler;
     private LoggingAdapter pluginLogger;
 
-    private void loadAndBind() {
+    private synchronized void loadAndBind() {
         if (!getDataFolder().exists()) {
             if (!getDataFolder().mkdir()) {
                 throw new RuntimeException("Unable to create the plugin data folder " + getDataFolder());
@@ -121,7 +127,7 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
                 getLogger().info("however, if you want NuVotifier to only listen to one interface for security ");
                 getLogger().info("reasons (or you use a shared host), you may change this in the config.yml.");
                 getLogger().info("------------------------------------------------------------------------------");
-                getLogger().info("Your default Votifier token is " + token + ".");
+                getLogger().info("Your default Votifier token is in config.yml, under \"tokens\".");
                 getLogger().info("You will need to provide this token when you submit your server to a voting");
                 getLogger().info("list.");
                 getLogger().info("------------------------------------------------------------------------------");
@@ -136,6 +142,8 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
         } catch (IOException e) {
             throw new RuntimeException("Unable to load configuration", e);
         }
+
+        blockForwardingChannel(configuration.getSection("forwarding"));
 
         /*
          * Create RSA directory and keys if it does not exist; otherwise, read
@@ -156,17 +164,18 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
         }
 
         // Load Votifier tokens.
+        Map<String, Key> newTokens = new HashMap<>();
         Configuration tokenSection = configuration.getSection("tokens");
 
         if (configuration.get("tokens") != null) {
             for (String s : tokenSection.getKeys()) {
-                tokens.put(s, KeyCreator.createKeyFrom(tokenSection.getString(s)));
+                newTokens.put(s, KeyCreator.createKeyFrom(tokenSection.getString(s)));
                 getLogger().info("Loaded token for website: " + s);
             }
         } else {
             String token = TokenUtil.newToken();
             configuration.set("tokens", Collections.singletonMap("default", token));
-            tokens.put("default", KeyCreator.createKeyFrom(token));
+            newTokens.put("default", KeyCreator.createKeyFrom(token));
             try {
                 ConfigurationProvider.getProvider(YamlConfiguration.class).save(configuration, config);
             } catch (IOException e) {
@@ -174,11 +183,13 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
             }
             getLogger().info("------------------------------------------------------------------------------");
             getLogger().info("No tokens were found in your configuration, so we've generated one for you.");
-            getLogger().info("Your default Votifier token is " + token + ".");
+            getLogger().info("Your default Votifier token is in config.yml, under \"tokens\".");
             getLogger().info("You will need to provide this token when you submit your server to a voting");
             getLogger().info("list.");
             getLogger().info("------------------------------------------------------------------------------");
         }
+
+        tokens = Collections.unmodifiableMap(newTokens);
 
         // Initialize the receiver.
         final String host = configuration.getString("host", "0.0.0.0");
@@ -219,48 +230,48 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
         } else if ("pluginmessaging".equals(fwdMethod)) {
             String channel = fwdCfg.getString("pluginMessaging.channel", "NuVotifier");
             String cacheMethod = fwdCfg.getString("pluginMessaging.cache", "file").toLowerCase();
-            VoteCache voteCache = null;
+            int dumpRate = fwdCfg.getInt("pluginMessaging.dumpRate", 5);
+            ServerFilter filter = new ServerFilter(
+                    fwdCfg.getStringList("pluginMessaging.excludedServers"),
+                    fwdCfg.getBoolean("pluginMessaging.whitelist", false)
+            );
+            boolean onlyJoinedServer = fwdCfg.getBoolean("pluginMessaging.onlySendToJoinedServer");
+            String fallbackServer = onlyJoinedServer ? fwdCfg.getString("pluginMessaging.joinedServerFallback", null) : null;
+            if (fallbackServer != null && fallbackServer.isEmpty()) fallbackServer = null;
+
+            // Everything above can fail on a bad configuration, so the cache comes last.
+            MemoryVoteCache newCache = null;
             if ("none".equals(cacheMethod)) {
                 getLogger().info("Vote cache none selected for caching: votes that cannot be immediately delivered will be lost.");
             } else if ("memory".equals(cacheMethod)) {
-                voteCache = new MemoryVoteCache(
+                newCache = new MemoryVoteCache(
                         this,
                         fwdCfg.getInt("pluginMessaging.memory.cacheTime", -1));
                 getLogger().info("Using in-memory cache for votes that are not able to be delivered.");
             } else if ("file".equals(cacheMethod)) {
                 try {
-                    voteCache = new FileVoteCache(
+                    newCache = new FileVoteCache(
                             this,
                             new File(getDataFolder(), fwdCfg.getString("pluginMessaging.file.name")),
-                            fwdCfg.getInt("pluginMessaging.file.cacheTime", -1));
+                            fwdCfg.getInt("pluginMessaging.file.cacheTime", -1),
+                            voteCache);
                 } catch (IOException e) {
                     getLogger().log(Level.SEVERE, "Unload to load file cache. Votes will be lost!", e);
                 }
             }
 
-            int dumpRate = fwdCfg.getInt("pluginMessaging.dumpRate", 5);
-
-            ServerFilter filter = new ServerFilter(
-                    fwdCfg.getStringList("pluginMessaging.excludedServers"),
-                    fwdCfg.getBoolean("pluginMessaging.whitelist", false)
-            );
-
-            if (!fwdCfg.getBoolean("pluginMessaging.onlySendToJoinedServer")) {
-                try {
-                    forwardingMethod = new PluginMessagingForwardingSource(channel, filter, this, voteCache, dumpRate);
+            try {
+                if (!onlyJoinedServer) {
+                    forwardingMethod = new PluginMessagingForwardingSource(channel, filter, this, newCache, dumpRate);
                     getLogger().info("Forwarding votes over PluginMessaging channel '" + channel + "' for vote forwarding!");
-                } catch (RuntimeException e) {
-                    getLogger().log(Level.SEVERE, "NuVotifier could not set up PluginMessaging for vote forwarding!", e);
-                }
-            } else {
-                try {
-                    String fallbackServer = fwdCfg.getString("pluginMessaging.joinedServerFallback", null);
-                    if (fallbackServer != null && fallbackServer.isEmpty()) fallbackServer = null;
-                    forwardingMethod = new OnlineForwardPluginMessagingForwardingSource(channel, this, filter, voteCache, fallbackServer, dumpRate);
+                } else {
+                    forwardingMethod = new OnlineForwardPluginMessagingForwardingSource(channel, this, filter, newCache, fallbackServer, dumpRate);
                     getLogger().info("Forwarding votes over PluginMessaging channel '" + channel + "' for vote forwarding for online players!");
-                } catch (RuntimeException e) {
-                    getLogger().log(Level.SEVERE, "NuVotifier could not set up PluginMessaging for vote forwarding!", e);
                 }
+                useCache(newCache);
+            } catch (RuntimeException e) {
+                getLogger().log(Level.SEVERE, "NuVotifier could not set up PluginMessaging for vote forwarding!", e);
+                stopUnusedCache(newCache);
             }
         } else if ("proxy".equals(fwdMethod)) {
             Configuration serverSection = fwdCfg.getSection("proxy");
@@ -308,24 +319,50 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
         pm.registerCommand(this, new NVReloadCmd(this));
         pm.registerCommand(this, new TestVoteCmd(this));
         pm.registerListener(this, new ReloadListener(this));
+        pm.registerListener(this, getChannelGuard());
 
         loadAndBind();
     }
 
-    private void halt() {
+    /**
+     * Blocks the channel before anything else can fail, because the backend servers listen to it regardless.
+     */
+    private void blockForwardingChannel(Configuration forwarding) {
+        if ("pluginmessaging".equalsIgnoreCase(forwarding.getString("method", "none"))) {
+            getChannelGuard().block(forwarding.getString("pluginMessaging.channel", "NuVotifier"));
+        }
+    }
+
+    private void useCache(MemoryVoteCache newCache) {
+        if (newCache == null) return;
+        if (voteCache != null) newCache.takeOver(voteCache);
+        voteCache = newCache;
+    }
+
+    private void stopUnusedCache(MemoryVoteCache cache) {
+        if (cache == null) return;
+        try {
+            cache.halt();
+        } catch (IOException e) {
+            getLogger().log(Level.SEVERE, "Unable to save cached votes.", e);
+        }
+    }
+
+    private synchronized void halt() {
         // Shut down the network handlers.
         if (bootstrap != null) {
             bootstrap.shutdown();
             bootstrap = null;
         }
 
-        if (forwardingMethod != null) {
-            forwardingMethod.halt();
+        ForwardingVoteSource source = forwardingMethod;
+        if (source != null) {
             forwardingMethod = null;
+            source.halt();
         }
     }
 
-    public boolean reload() {
+    public synchronized boolean reload() {
         try {
             halt();
         } catch (Exception ex) {
@@ -366,8 +403,9 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
 
         getProxy().getScheduler().runAsync(this, () -> {
             VotifierEvent event = getProxy().getPluginManager().callEvent(new VotifierEvent(vote));
-            if (!event.isCancelled() && forwardingMethod != null) {
-                forwardingMethod.forward(vote);
+            ForwardingVoteSource source = forwardingMethod;
+            if (!event.isCancelled() && source != null) {
+                source.forward(vote);
             }
         });
     }
@@ -404,6 +442,10 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
     @Override
     public VotifierScheduler getScheduler() {
         return scheduler;
+    }
+
+    ForwardingChannelGuard getChannelGuard() {
+        return channelGuard;
     }
 
     public boolean isDebug() {

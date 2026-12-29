@@ -1,0 +1,279 @@
+package com.vexsoftware.votifier.support.forwarding;
+
+import com.vexsoftware.votifier.model.Vote;
+import com.vexsoftware.votifier.platform.BackendServer;
+import com.vexsoftware.votifier.platform.LoggingAdapter;
+import com.vexsoftware.votifier.platform.ProxyVotifierPlugin;
+import com.vexsoftware.votifier.support.forwarding.cache.FileVoteCache;
+import com.vexsoftware.votifier.support.forwarding.cache.MemoryVoteCache;
+import com.vexsoftware.votifier.support.forwarding.cache.VoteCache;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+public class PMForwardingSourceTest {
+    private static final Vote VOTE = new Vote("site", "player", "address", "1");
+
+    private final ManualScheduler scheduler = new ManualScheduler();
+    private final ProxyVotifierPlugin plugin = mock(ProxyVotifierPlugin.class);
+    private final TestServer lobby = new TestServer("lobby");
+    private final TestServer survival = new TestServer("survival");
+
+    @TempDir
+    Path dir;
+
+    @BeforeEach
+    public void setUp() {
+        when(plugin.getScheduler()).thenReturn(scheduler);
+        when(plugin.getPluginLogger()).thenReturn(mock(LoggingAdapter.class));
+        when(plugin.getAllBackendServers()).thenReturn(Arrays.asList(lobby, survival));
+    }
+
+    private FileVoteCache fileCache() throws IOException {
+        return new FileVoteCache(plugin, new File(dir.toFile(), "votes.json"), -1);
+    }
+
+    private TestSource source(VoteCache cache, String... excluded) {
+        return new TestSource(new ServerFilter(Arrays.asList(excluded), false), plugin, cache);
+    }
+
+    @Test
+    public void testDeliversCachedVotesOnConnect() {
+        lobby.online = false;
+        TestSource source = source(new MemoryVoteCache(plugin, -1));
+        source.forward(VOTE);
+        assertEquals(1, survival.received.size());
+        assertEquals(0, lobby.received.size());
+
+        lobby.online = true;
+        source.onServerConnect(lobby);
+        scheduler.runDelayed();
+        assertEquals(1, lobby.received.size());
+    }
+
+    @Test
+    public void testReplayKeepsVotesOfExcludedServer() {
+        MemoryVoteCache cache = new MemoryVoteCache(plugin, -1);
+        cache.addToCache(VOTE, "lobby");
+
+        TestSource source = source(cache, "lobby");
+        source.onServerConnect(lobby);
+        scheduler.runDelayed();
+
+        assertEquals(0, lobby.received.size());
+        assertEquals(1, cache.evict("lobby").size());
+    }
+
+    @Test
+    public void testNoSendReachesExcludedServer() {
+        TestSource source = source(null, "lobby");
+        assertFalse(source.forwardSpecific(lobby, VOTE));
+        assertFalse(source.forwardSpecific(lobby, Collections.singleton(VOTE)));
+        assertTrue(source.forwardSpecific(survival, VOTE));
+        assertEquals(0, lobby.received.size());
+    }
+
+    @Test
+    public void testReloadDeliversCachedVotesOnce() throws IOException {
+        FileVoteCache oldCache = fileCache();
+        oldCache.addToCache(VOTE, "lobby");
+        oldCache.addToCachePlayer(VOTE, "player");
+        TestSource retired = source(oldCache);
+        retired.halt();
+
+        TestSource current = source(fileCache());
+        for (TestSource source : Arrays.asList(retired, current)) {
+            source.onServerConnect(lobby);
+            source.handlePlayerSwitch(survival, "player");
+        }
+        scheduler.runDelayed();
+
+        assertEquals(1, lobby.received.size());
+        assertEquals(1, survival.received.size());
+    }
+
+    @Test
+    public void testReloadKeepsVotesThatWereAboutToBeSent() throws IOException {
+        FileVoteCache oldCache = fileCache();
+        oldCache.addToCache(VOTE, "lobby");
+        oldCache.addToCachePlayer(VOTE, "player");
+        TestSource retired = source(oldCache);
+
+        // The replay has started, so the votes are in neither the cache nor the file.
+        retired.onServerConnect(lobby);
+        retired.handlePlayerSwitch(survival, "player");
+        retired.halt();
+        assertEquals(1, retired.unregistered);
+        scheduler.runDelayed();
+        assertEquals(0, lobby.received.size());
+
+        TestSource current = source(fileCache());
+        current.onServerConnect(lobby);
+        current.handlePlayerSwitch(survival, "player");
+        scheduler.runDelayed();
+
+        assertEquals(1, lobby.received.size());
+        assertEquals(1, survival.received.size());
+    }
+
+    @Test
+    public void testReturnedVotesDoNotMerge() throws Exception {
+        MemoryVoteCache cache = new MemoryVoteCache(plugin, -1);
+        cache.addToCache(VOTE, "lobby");
+        Thread.sleep(5);
+        cache.addToCache(VOTE, "lobby");
+
+        TestSource source = source(cache);
+        source.onServerConnect(lobby);
+        source.halt();
+        assertEquals(2, cache.evict("lobby").size());
+    }
+
+    @Test
+    public void testHaltedSourceSendsNothing() {
+        TestSource source = source(new MemoryVoteCache(plugin, -1));
+        source.halt();
+        source.halt();
+        source.forward(VOTE);
+        assertFalse(source.forwardSpecific(lobby, VOTE));
+
+        assertEquals(1, source.unregistered);
+        assertEquals(0, lobby.received.size());
+    }
+
+    @Test
+    public void testHaltedFileCacheLeavesTheFileAlone() throws IOException {
+        FileVoteCache cache = fileCache();
+        cache.halt();
+        cache.addToCache(VOTE, "lobby");
+        scheduler.runRepeating();
+
+        assertEquals(0, fileCache().evict("lobby").size());
+    }
+
+    @Test
+    public void testVotesFollowToAnotherCacheFile() throws IOException {
+        FileVoteCache oldCache = fileCache();
+        oldCache.addToCache(VOTE, "lobby");
+        oldCache.halt();
+
+        File otherFile = new File(dir.toFile(), "other.json");
+        new FileVoteCache(plugin, otherFile, -1, oldCache).takeOver(oldCache);
+
+        // Both files are up to date right away, so a crash neither loses the vote nor brings it back twice.
+        assertEquals(0, fileCache().evict("lobby").size());
+        assertEquals(1, new FileVoteCache(plugin, otherFile, -1).evict("lobby").size());
+    }
+
+    @Test
+    public void testOldFileKeepsVotesIfTheNewOneCannotBeSaved() throws IOException {
+        FileVoteCache oldCache = fileCache();
+        oldCache.addToCache(VOTE, "lobby");
+        oldCache.halt();
+
+        File missingDir = new File(dir.toFile(), "missing/votes.json");
+        FileVoteCache newCache = new FileVoteCache(plugin, missingDir, -1, oldCache);
+        newCache.takeOver(oldCache);
+
+        assertEquals(1, newCache.evict("lobby").size());
+        assertEquals(1, fileCache().evict("lobby").size());
+    }
+
+    @Test
+    public void testFailedSaveNeitherLosesNorRepeatsVotes() throws IOException {
+        Vote delivered = new Vote("other", "player", "address", "1");
+        FileVoteCache oldCache = fileCache();
+        oldCache.addToCache(delivered, "survival");
+        oldCache.save();
+        oldCache.evict("survival");
+        oldCache.addToCache(VOTE, "lobby");
+
+        // A directory in place of the file makes the save fail. The file from before comes back afterwards.
+        Path file = dir.resolve("votes.json");
+        Path aside = Files.move(file, dir.resolve("aside.json"));
+        Files.createDirectory(file);
+        assertThrows(IOException.class, oldCache::halt);
+        Files.delete(file);
+        Files.move(aside, file);
+
+        // Another spelling of the same file.
+        File sameFile = new File(dir.toFile(), "./votes.json");
+        FileVoteCache newCache = new FileVoteCache(plugin, sameFile, -1, oldCache);
+        newCache.takeOver(oldCache);
+        assertEquals(1, newCache.evict("lobby").size());
+        assertEquals(0, newCache.evict("survival").size());
+    }
+
+    @Test
+    public void testDamagedCacheFile() throws IOException {
+        String damaged = "{\"version\":2,\"servers\":{},\"players\":{\"x\\nforged\":[{\"serviceName\":";
+        Files.write(dir.resolve("votes.json"), damaged.getBytes(StandardCharsets.UTF_8));
+
+        IOException error = assertThrows(IOException.class, this::fileCache);
+        assertFalse(error.getCause().getMessage().contains("\n"), error.getCause().getMessage());
+        assertEquals(damaged, new String(Files.readAllBytes(dir.resolve("votes.json")), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void testMemoryCacheMovesToTheNextCache() {
+        MemoryVoteCache oldCache = new MemoryVoteCache(plugin, -1);
+        oldCache.addToCache(VOTE, "lobby");
+        oldCache.addToCachePlayer(VOTE, "player");
+
+        MemoryVoteCache newCache = new MemoryVoteCache(plugin, -1);
+        newCache.addToCache(new Vote("other", "player", "address", "1"), "lobby");
+        newCache.takeOver(oldCache);
+
+        assertTrue(oldCache.evict("lobby").isEmpty());
+        assertTrue(oldCache.evictPlayer("player").isEmpty());
+        assertEquals(2, newCache.evict("lobby").size());
+        assertEquals(1, newCache.evictPlayer("player").size());
+    }
+
+    private static class TestSource extends AbstractPluginMessagingForwardingSource {
+        private int unregistered;
+
+        private TestSource(ServerFilter filter, ProxyVotifierPlugin plugin, VoteCache cache) {
+            super("channel", filter, plugin, cache, 5);
+        }
+
+        @Override
+        protected void unregisterListeners() {
+            unregistered++;
+        }
+    }
+
+    private static class TestServer implements BackendServer {
+        private final String name;
+        private final List<String> received = new ArrayList<>();
+        private boolean online = true;
+
+        private TestServer(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public String getName() {
+            return name;
+        }
+
+        @Override
+        public boolean sendPluginMessage(String channel, byte[] data) {
+            if (online) received.add(new String(data, StandardCharsets.UTF_8));
+            return online;
+        }
+    }
+}

@@ -33,6 +33,7 @@ import org.spongepowered.api.text.Text;
 import java.io.File;
 import java.security.Key;
 import java.security.KeyPair;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -54,6 +55,7 @@ public class NuVotifier implements VoteHandler, VotifierPlugin, ForwardedVoteLis
     private boolean loadAndBind() {
         // Load configuration.
         ConfigLoader.loadConfig(this);
+        if (ConfigLoader.getSpongeConfig() == null) return false;
 
         /*
          * Create RSA directory and keys if it does not exist; otherwise, read
@@ -78,10 +80,13 @@ public class NuVotifier implements VoteHandler, VotifierPlugin, ForwardedVoteLis
         debug = ConfigLoader.getSpongeConfig().debug;
 
         // Load Votifier tokens.
+        Map<String, Key> newTokens = new HashMap<>();
         ConfigLoader.getSpongeConfig().tokens.forEach((s, s2) -> {
-            tokens.put(s, KeyCreator.createKeyFrom(s2));
+            newTokens.put(s, KeyCreator.createKeyFrom(s2));
             logger.info("Loaded token for website: " + s);
         });
+
+        tokens = Collections.unmodifiableMap(newTokens);
 
         // Initialize the receiver.
         final String host = ConfigLoader.getSpongeConfig().host;
@@ -219,9 +224,9 @@ public class NuVotifier implements VoteHandler, VotifierPlugin, ForwardedVoteLis
     private boolean debug;
 
     /**
-     * Keys used for websites.
+     * Keys used for websites. Replaced as a whole on every load, so removed tokens stop working.
      */
-    private Map<String, Key> tokens = new HashMap<>();
+    private volatile Map<String, Key> tokens = Collections.emptyMap();
 
     private ForwardingVoteSink forwardingMethod;
 

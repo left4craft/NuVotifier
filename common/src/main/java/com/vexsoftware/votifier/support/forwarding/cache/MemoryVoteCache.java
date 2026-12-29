@@ -6,6 +6,7 @@ import com.vexsoftware.votifier.platform.LoggingAdapter;
 import com.vexsoftware.votifier.platform.VotifierPlugin;
 import com.vexsoftware.votifier.platform.scheduler.ScheduledVotifierTask;
 
+import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
@@ -50,7 +51,7 @@ public class MemoryVoteCache implements VoteCache {
         if (server == null) throw new NullPointerException();
         cacheLock.lock();
         try {
-            voteCache.computeIfAbsent(server, k -> new HashSet<>()).add(new VoteWithRecordedTimestamp(v));
+            voteCache.computeIfAbsent(server, k -> new HashSet<>()).add(withTimestamp(v));
         } finally {
             cacheLock.unlock();
         }
@@ -61,7 +62,7 @@ public class MemoryVoteCache implements VoteCache {
         if (player == null) throw new NullPointerException();
         cacheLock.lock();
         try {
-            playerVoteCache.computeIfAbsent(player, k -> new HashSet<>()).add(new VoteWithRecordedTimestamp(v));
+            playerVoteCache.computeIfAbsent(player, k -> new HashSet<>()).add(withTimestamp(v));
         } finally {
             cacheLock.unlock();
         }
@@ -99,6 +100,53 @@ public class MemoryVoteCache implements VoteCache {
         }
     }
 
+    /**
+     * Moves every vote of a halted cache into this one.
+     *
+     * @param retired The cache this one replaces
+     */
+    public void takeOver(MemoryVoteCache retired) {
+        copyFrom(retired);
+        retired.clear();
+    }
+
+    protected final void copyFrom(MemoryVoteCache other) {
+        Map<String, Collection<VoteWithRecordedTimestamp>> servers = new HashMap<>();
+        Map<String, Collection<VoteWithRecordedTimestamp>> players = new HashMap<>();
+        other.cacheLock.lock();
+        try {
+            other.voteCache.forEach((server, votes) -> servers.put(server, new HashSet<>(votes)));
+            other.playerVoteCache.forEach((player, votes) -> players.put(player, new HashSet<>(votes)));
+        } finally {
+            other.cacheLock.unlock();
+        }
+
+        cacheLock.lock();
+        try {
+            servers.forEach((server, votes) -> voteCache.computeIfAbsent(server, k -> new HashSet<>()).addAll(votes));
+            players.forEach((player, votes) -> playerVoteCache.computeIfAbsent(player, k -> new HashSet<>()).addAll(votes));
+        } finally {
+            cacheLock.unlock();
+        }
+    }
+
+    protected void clear() {
+        cacheLock.lock();
+        try {
+            voteCache.clear();
+            playerVoteCache.clear();
+        } finally {
+            cacheLock.unlock();
+        }
+    }
+
+    /**
+     * Stops the background work of this cache. The votes stay in it.
+     */
+    public void halt() throws IOException {
+        sweepTask.cancel();
+    }
+
     public void sweep() {
         cacheLock.lock();
         try {
@@ -120,6 +168,11 @@ public class MemoryVoteCache implements VoteCache {
                 }
             }
         }
+    }
+
+    private static VoteWithRecordedTimestamp withTimestamp(Vote v) {
+        // A vote that comes back keeps its time. It also tells apart votes that are otherwise the same.
+        return v instanceof VoteWithRecordedTimestamp ? (VoteWithRecordedTimestamp) v : new VoteWithRecordedTimestamp(v);
     }
 
     protected boolean hasTimedOut(VoteWithRecordedTimestamp v) {
