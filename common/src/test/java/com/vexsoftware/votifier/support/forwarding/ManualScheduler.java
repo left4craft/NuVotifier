@@ -28,7 +28,11 @@ public class ManualScheduler implements VotifierScheduler {
     }
 
     public void runDelayed() {
-        while (!delayed.isEmpty()) delayed.remove(0).run();
+        while (!delayed.isEmpty()) runNextDelayed();
+    }
+
+    public void runNextDelayed() {
+        delayed.remove(0).run();
     }
 
     public void runRepeating() {

@@ -18,9 +18,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -48,7 +51,27 @@ public class PMForwardingSourceTest {
     }
 
     private TestSource source(VoteCache cache, String... excluded) {
-        return new TestSource(new ServerFilter(Arrays.asList(excluded), false), plugin, cache);
+        return new TestSource(new ServerFilter(Arrays.asList(excluded), false), plugin, cache, 5);
+    }
+
+    private TestSource sourceWithDumpRate(VoteCache cache, int dumpRate) {
+        return new TestSource(new ServerFilter(Collections.emptySet(), false), plugin, cache, dumpRate);
+    }
+
+    private MemoryVoteCache cacheWithLobbyVotes(int count) {
+        MemoryVoteCache cache = new MemoryVoteCache(plugin, -1);
+        for (int i = 0; i < count; i++) cache.addToCache(new Vote("site" + i, "player", "address", "1"), "lobby");
+        return cache;
+    }
+
+    private static List<String> services(Collection<?> votes) {
+        List<String> services = new ArrayList<>();
+        for (Object vote : votes) {
+            Matcher m = Pattern.compile("site\\d+").matcher(vote.toString());
+            while (m.find()) services.add(m.group());
+        }
+        Collections.sort(services);
+        return services;
     }
 
     @Test
@@ -178,6 +201,52 @@ public class PMForwardingSourceTest {
         MemoryVoteCache used = new FileVoteCache(plugin, linkedFile, -1, oldCache).takeOver(oldCache);
         assertEquals(1, used.evict("lobby").size());
         assertEquals(1, used.evict("survival").size());
+    }
+
+    @Test
+    public void testDumpRateLimitsVotesPerMessage() {
+        TestSource source = sourceWithDumpRate(cacheWithLobbyVotes(5), 2);
+        source.onServerConnect(lobby);
+
+        scheduler.runNextDelayed();
+        assertEquals(2, services(lobby.received).size());
+        scheduler.runDelayed();
+        assertEquals(3, lobby.received.size());
+        assertEquals(Arrays.asList("site0", "site1", "site2", "site3", "site4"), services(lobby.received));
+    }
+
+    @Test
+    public void testUnsentVotesReturnToTheCacheBetweenSteps() {
+        for (boolean halt : new boolean[]{true, false}) {
+            lobby.received.clear();
+            lobby.online = true;
+            MemoryVoteCache cache = cacheWithLobbyVotes(5);
+            TestSource source = sourceWithDumpRate(cache, 2);
+            source.onServerConnect(lobby);
+            scheduler.runNextDelayed();
+
+            // Either the source stops or the server becomes empty after the first step.
+            if (halt) source.halt();
+            else lobby.online = false;
+            scheduler.runDelayed();
+
+            List<String> all = services(lobby.received);
+            assertEquals(2, all.size());
+            all.addAll(services(cache.evict("lobby")));
+            Collections.sort(all);
+            assertEquals(Arrays.asList("site0", "site1", "site2", "site3", "site4"), all);
+        }
+    }
+
+    @Test
+    public void testDumpRateBelowOneStillDelivers() {
+        for (int dumpRate : new int[]{0, -1}) {
+            lobby.received.clear();
+            sourceWithDumpRate(cacheWithLobbyVotes(2), dumpRate).onServerConnect(lobby);
+            scheduler.runNextDelayed();
+            scheduler.runNextDelayed();
+            assertEquals(Arrays.asList("site0", "site1"), services(lobby.received));
+        }
     }
 
     @Test
@@ -346,8 +415,8 @@ public class PMForwardingSourceTest {
     private static class TestSource extends AbstractPluginMessagingForwardingSource {
         private int unregistered;
 
-        private TestSource(ServerFilter filter, ProxyVotifierPlugin plugin, VoteCache cache) {
-            super("channel", filter, plugin, cache, 5);
+        private TestSource(ServerFilter filter, ProxyVotifierPlugin plugin, VoteCache cache, int dumpRate) {
+            super("channel", filter, plugin, cache, dumpRate);
         }
 
         @Override

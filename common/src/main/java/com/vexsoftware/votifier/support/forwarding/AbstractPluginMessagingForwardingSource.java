@@ -25,7 +25,7 @@ public abstract class AbstractPluginMessagingForwardingSource implements Forward
         this.plugin = plugin;
         this.cache = cache;
         this.serverFilter = serverFilter;
-        this.dumpRate = dumpRate;
+        this.dumpRate = Math.max(1, dumpRate); // Anything less would never send a vote.
     }
 
     protected AbstractPluginMessagingForwardingSource(String channel, ProxyVotifierPlugin plugin, VoteCache voteCache, int dumpRate) {
@@ -168,8 +168,8 @@ public abstract class AbstractPluginMessagingForwardingSource implements Forward
 
                     int evicted = 0;
                     Iterator<Vote> vi = cachedVotes.iterator();
-                    Collection<Vote> chunk = new ArrayList<>(dumpRate);
-                    while (vi.hasNext() && evicted < dumpRate) {
+                    Collection<Vote> chunk = new ArrayList<>();
+                    while (vi.hasNext() && chunk.size() < dumpRate) {
                         chunk.add(vi.next());
                         vi.remove();
                     }
