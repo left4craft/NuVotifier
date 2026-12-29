@@ -20,8 +20,9 @@ public class ConfigErrorsTest {
 
     @Test
     public void testTomlPosition() {
-        assertEquals("Unable to read config.toml, see line 2.", ConfigErrors.describe("config.toml",
-                new IllegalStateException("Invalid value on line 2: site = SECRET on line 5")));
+        Exception invalidValue = new IllegalStateException("Invalid value on line 2: site = SECRET on line 5");
+        assertEquals("Unable to read config.toml, see line 2.", ConfigErrors.describe("config.toml", invalidValue));
+        assertEquals("Unable to read config.toml, see line 2.", ConfigErrors.describe("config.toml", new IOException(invalidValue)));
         // The two messages with the name of the key before the line.
         assertEquals("Unable to read config.toml, see line 2.", ConfigErrors.describe("config.toml",
                 new IllegalStateException("\"site on line 123\" becomes a heterogeneous array on line 2")));

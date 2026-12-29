@@ -18,16 +18,17 @@ public class ConfigErrors {
      * Describes why a config cannot be read. Log this instead of the error, whose message can quote a token.
      */
     public static String describe(String file, Throwable error) {
-        for (Throwable t = error; t != null; t = t.getCause()) {
-            String position = findPosition(t);
-            if (position != null) return "Unable to read " + file + ", see " + position + ".";
-        }
-        return "Unable to read " + file + ".";
+        String position = findPosition(error);
+        return "Unable to read " + file + (position == null ? "." : ", see " + position + ".");
     }
 
     private static String findPosition(Throwable error) {
+        if (error == null) return null;
+        // The innermost error is the parser's own. The others can repeat its message in another form.
+        String position = findPosition(error.getCause());
+        if (position != null) return position;
+
         String message = String.valueOf(error.getMessage());
-        String position = null;
         Matcher yaml = YAML_POSITION.matcher(message);
         while (yaml.find()) position = yaml.group(1);
         if (position != null) return position;
