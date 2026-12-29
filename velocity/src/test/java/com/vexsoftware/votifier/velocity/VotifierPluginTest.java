@@ -137,6 +137,21 @@ public class VotifierPluginTest {
     }
 
     @Test
+    public void testVotesWaitUntilForwardingWorksAgain() throws Exception {
+        when(plugin.server.getPlayer(anyString())).thenReturn(Optional.empty());
+        write("default = \"a\"", pluginMessaging("file", "").replace("nuvotifier:votes", ":"));
+        plugin.onServerStart(null);
+        verify(bootstraps.constructed().get(0)).shutdown();
+        forward();
+        assertFalse(plugin.reload());
+
+        write("default = \"a\"", pluginMessaging("file", ""));
+        assertTrue(plugin.reload());
+        plugin.halt();
+        assertTrue(Files.readString(dir.resolve("votes.json")).contains("\"player\""));
+    }
+
+    @Test
     public void testOverlappingReloadsLeaveOneSource() throws Exception {
         // Real ports, because closing one takes long enough for a second reload to get in between.
         bootstraps.close();

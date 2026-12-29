@@ -203,43 +203,47 @@ public class FileVoteCache extends MemoryVoteCache {
     }
 
     @Override
-    public MemoryVoteCache takeOver(MemoryVoteCache retired) throws IOException {
+    public MemoryVoteCache takeOver(MemoryVoteCache retired) {
         if (resumed) return this; // The constructor has copied the votes, and the file belongs to this cache now.
-        if (retired == null) return this;
+        // Find out if this file can be written while the other one still has the votes.
+        if (retired instanceof FileVoteCache && !trySave()) return keep(retired);
 
-        copyFrom(retired);
-        // Votes that only were in memory do not get any less safe if this fails.
-        if (!trySave() && retired instanceof FileVoteCache) return giveBack(retired);
-        if (retired.clear()) return this;
-        return giveBack(retired);
+        MemoryVoteCache used = super.takeOver(retired);
+        if (used == this) trySave();
+        return used;
     }
 
     @Override
-    protected FileVoteCache resume() throws IOException {
-        return new FileVoteCache(plugin, cacheFile, voteTTL, this);
+    protected FileVoteCache resume() {
+        try {
+            return new FileVoteCache(plugin, cacheFile, voteTTL, this);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e); // Does not happen, because it reads nothing from the file.
+        }
     }
 
     @Override
-    protected boolean clear() {
+    protected boolean release() {
         try {
             synchronized (saveLock) {
                 write(new HashMap<>(), new HashMap<>());
             }
+            return true;
         } catch (IOException e) {
             l.error("Unable to remove cached votes from " + cacheFile, e);
             return false;
         }
-        return super.clear();
     }
 
     private boolean usesSameFile(MemoryVoteCache other) {
         if (!(other instanceof FileVoteCache)) return false;
         File otherFile = ((FileVoteCache) other).cacheFile;
-        if (cacheFile.toPath().toAbsolutePath().normalize().equals(otherFile.toPath().toAbsolutePath().normalize())) return true;
+        if (cacheFile.equals(otherFile)) return true;
         try {
-            return Files.isSameFile(cacheFile.toPath(), otherFile.toPath());
+            if (cacheFile.exists() && otherFile.exists()) return Files.isSameFile(cacheFile.toPath(), otherFile.toPath());
+            return cacheFile.getCanonicalFile().equals(otherFile.getCanonicalFile());
         } catch (IOException e) {
-            return false; // At least one of them does not exist.
+            return false;
         }
     }
 

@@ -187,11 +187,7 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
                 }
             }
             if (newCache != null) {
-                try {
-                    newCache = newCache.takeOver(voteCache);
-                } catch (IOException e) {
-                    getLogger().error("Unable to take over the cached votes.", e);
-                }
+                newCache = newCache.takeOver(voteCache);
                 voteCache = newCache;
             }
 
@@ -206,6 +202,7 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
             } catch (RuntimeException e) {
                 getLogger().error("NuVotifier could not set up PluginMessaging for vote forwarding!", e);
                 stopUnusedCache(newCache);
+                return false;
             }
         } else if ("proxy".equals(fwdMethod)) {
             Toml serverSection = fwdCfg.getTable("proxy");
@@ -308,8 +305,10 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
         this.getServer().getCommandManager().register("pnvreload", new NVReloadCmd(this));
         this.getServer().getCommandManager().register("ptestvote", new TestVoteCmd(this));
 
-        if (!loadAndBind())
+        if (!loadAndBind()) {
+            halt(); // An open port would accept votes that go nowhere.
             gracefulExit();
+        }
     }
 
     @Subscribe

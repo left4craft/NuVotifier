@@ -100,10 +100,7 @@ public abstract class AbstractPluginMessagingForwardingSource implements Forward
             if (halted) return;
             halted = true;
 
-            for (PendingReplay replay : pendingReplays) {
-                if (replay.task != null) replay.task.cancel();
-                replay.returnToCache.accept(replay.votes);
-            }
+            pendingReplays.forEach(PendingReplay::cancel);
             pendingReplays.clear();
         }
 
@@ -162,7 +159,7 @@ public abstract class AbstractPluginMessagingForwardingSource implements Forward
     }
     private void dumpVotesToServer(Collection<Vote> cachedVotes, BackendServer target, String identifier, int evictedAlready, Consumer<Collection<Vote>> cb) {
         if (!cachedVotes.isEmpty()) {
-            PendingReplay replay = new PendingReplay(cachedVotes, cb);
+            PendingReplay replay = new PendingReplay(identifier, cachedVotes, cb);
             pendingReplays.add(replay);
             replay.task = plugin.getScheduler().delayedOnPool(() -> {
                 synchronized (lifecycleLock) {
@@ -209,27 +206,44 @@ public abstract class AbstractPluginMessagingForwardingSource implements Forward
     protected void handlePlayerSwitch(BackendServer server, String playerName) {
         synchronized (lifecycleLock) {
             if (halted || cache == null) return;
+            String identifier = "player '" + LogEscaper.escape(playerName) + "'";
+            cancelReplay(identifier); // Votes on their way to the previous server follow the player.
             if (!isAllowed(server.getName())) return;
 
             final Collection<Vote> cachedVotes = cache.evictPlayer(playerName);
-            dumpVotesToServer(cachedVotes, server, "player '" + LogEscaper.escape(playerName) + "'", failedVotes -> {
+            dumpVotesToServer(cachedVotes, server, identifier, failedVotes -> {
                 for (Vote v : failedVotes)
                     cache.addToCachePlayer(v, playerName);
             });
         }
     }
 
+    private void cancelReplay(String identifier) {
+        pendingReplays.removeIf(replay -> {
+            if (!replay.identifier.equals(identifier)) return false;
+            replay.cancel();
+            return true;
+        });
+    }
+
     /**
      * Votes that left the cache and wait for their turn to be sent.
      */
     private static final class PendingReplay {
+        private final String identifier;
         private final Collection<Vote> votes;
         private final Consumer<Collection<Vote>> returnToCache;
         private ScheduledVotifierTask task;
 
-        private PendingReplay(Collection<Vote> votes, Consumer<Collection<Vote>> returnToCache) {
+        private PendingReplay(String identifier, Collection<Vote> votes, Consumer<Collection<Vote>> returnToCache) {
+            this.identifier = identifier;
             this.votes = votes;
             this.returnToCache = returnToCache;
+        }
+
+        private void cancel() {
+            if (task != null) task.cancel();
+            returnToCache.accept(votes);
         }
     }
 }

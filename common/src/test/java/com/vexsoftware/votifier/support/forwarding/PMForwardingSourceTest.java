@@ -144,6 +144,43 @@ public class PMForwardingSourceTest {
     }
 
     @Test
+    public void testVotesFollowAPlayerWhoSwitchesServers() {
+        MemoryVoteCache cache = new MemoryVoteCache(plugin, -1);
+        cache.addToCachePlayer(VOTE, "player");
+
+        TestSource source = source(cache, "limbo");
+        source.handlePlayerSwitch(lobby, "player");
+        source.handlePlayerSwitch(new TestServer("limbo"), "player"); // Excluded, so they wait.
+        scheduler.runDelayed();
+        assertEquals(0, lobby.received.size());
+
+        source.handlePlayerSwitch(lobby, "player");
+        source.handlePlayerSwitch(survival, "player");
+        scheduler.runDelayed();
+        assertEquals(0, lobby.received.size());
+        assertEquals(1, survival.received.size());
+    }
+
+    @Test
+    public void testDifferentFilesBehindASymlink() throws IOException {
+        // link/../votes.json is next to the target of the link, not next to the link.
+        Path outside = Files.createDirectories(dir.resolve("outside/nested"));
+        Files.createSymbolicLink(dir.resolve("link"), outside);
+        File linkedFile = new File(dir.toFile(), "link/../votes.json");
+        FileVoteCache linked = new FileVoteCache(plugin, linkedFile, -1);
+        linked.addToCache(VOTE, "survival");
+        linked.halt();
+
+        FileVoteCache oldCache = fileCache();
+        oldCache.addToCache(VOTE, "lobby");
+        oldCache.halt();
+
+        MemoryVoteCache used = new FileVoteCache(plugin, linkedFile, -1, oldCache).takeOver(oldCache);
+        assertEquals(1, used.evict("lobby").size());
+        assertEquals(1, used.evict("survival").size());
+    }
+
+    @Test
     public void testHaltedSourceSendsNothing() {
         TestSource source = source(new MemoryVoteCache(plugin, -1));
         source.halt();
@@ -302,8 +339,6 @@ public class PMForwardingSourceTest {
         newCache.addToCache(new Vote("other", "player", "address", "1"), "lobby");
         newCache.takeOver(oldCache);
 
-        assertTrue(oldCache.evict("lobby").isEmpty());
-        assertTrue(oldCache.evictPlayer("player").isEmpty());
         assertEquals(2, newCache.evict("lobby").size());
         assertEquals(1, newCache.evictPlayer("player").size());
     }

@@ -268,11 +268,7 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
                 }
             }
             if (newCache != null) {
-                try {
-                    newCache = newCache.takeOver(voteCache);
-                } catch (IOException e) {
-                    getLogger().log(Level.SEVERE, "Unable to take over the cached votes.", e);
-                }
+                newCache = newCache.takeOver(voteCache);
                 voteCache = newCache;
             }
 
@@ -285,8 +281,8 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
                     getLogger().info("Forwarding votes over PluginMessaging channel '" + channel + "' for vote forwarding for online players!");
                 }
             } catch (RuntimeException e) {
-                getLogger().log(Level.SEVERE, "NuVotifier could not set up PluginMessaging for vote forwarding!", e);
                 stopUnusedCache(newCache);
+                throw new RuntimeException("NuVotifier could not set up PluginMessaging for vote forwarding!", e);
             }
         } else if ("proxy".equals(fwdMethod)) {
             Configuration serverSection = fwdCfg.getSection("proxy");
@@ -336,7 +332,12 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
         pm.registerListener(this, new ReloadListener(this));
         pm.registerListener(this, getChannelGuard());
 
-        loadAndBind();
+        try {
+            loadAndBind();
+        } catch (RuntimeException e) {
+            halt(); // An open port would accept votes that go nowhere.
+            throw e;
+        }
     }
 
     /**

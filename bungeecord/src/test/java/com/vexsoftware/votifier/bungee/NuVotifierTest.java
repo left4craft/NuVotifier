@@ -93,6 +93,16 @@ public class NuVotifierTest {
     }
 
     @Test
+    public void testFailedFirstStartLeavesNoOpenPort() throws IOException {
+        writeForwarding("memory");
+        doThrow(new IllegalStateException()).when(proxy.getPluginManager())
+                .registerListener(any(), any(OnlineForwardPluginMessagingForwardingSource.class));
+
+        assertThrows(RuntimeException.class, plugin::onEnable);
+        verify(bootstraps.constructed().get(0)).shutdown();
+    }
+
+    @Test
     public void testFirstStart() throws IOException {
         Logger logger = mock(Logger.class);
         doReturn(logger).when(plugin).getLogger();

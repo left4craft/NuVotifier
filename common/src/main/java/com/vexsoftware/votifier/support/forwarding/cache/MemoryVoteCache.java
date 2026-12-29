@@ -103,29 +103,22 @@ public class MemoryVoteCache implements VoteCache {
     }
 
     /**
-     * Moves every vote of a halted cache into this one. Only one of the two may own the votes afterwards, in memory and
-     * on disk, or they are sent twice.
+     * Moves every vote of a halted cache into this one. At any time only one of the two has the votes on disk, or they
+     * could be sent twice.
      *
      * @param retired The cache this one replaces, or null
      * @return The cache to use. If the votes cannot be moved, this one is halted and the retired one goes on.
      */
-    public MemoryVoteCache takeOver(MemoryVoteCache retired) throws IOException {
+    public MemoryVoteCache takeOver(MemoryVoteCache retired) {
         if (retired == null) return this;
+        if (!retired.release()) return keep(retired);
 
         copyFrom(retired);
-        if (retired.clear()) return this;
-        return giveBack(retired);
+        return this;
     }
 
-    protected final MemoryVoteCache giveBack(MemoryVoteCache retired) throws IOException {
+    protected final MemoryVoteCache keep(MemoryVoteCache retired) {
         l.error("Unable to move the cached votes to another cache. The previous cache stays in use.");
-        cacheLock.lock();
-        try {
-            retired.voteCache.forEach((server, votes) -> voteCache.computeIfPresent(server, (k, own) -> without(own, votes)));
-            retired.playerVoteCache.forEach((player, votes) -> playerVoteCache.computeIfPresent(player, (k, own) -> without(own, votes)));
-        } finally {
-            cacheLock.unlock();
-        }
         try {
             halt();
         } catch (IOException e) {
@@ -134,18 +127,22 @@ public class MemoryVoteCache implements VoteCache {
         return retired.resume();
     }
 
-    private static Collection<VoteWithRecordedTimestamp> without(Collection<VoteWithRecordedTimestamp> own, Collection<VoteWithRecordedTimestamp> votes) {
-        own.removeAll(votes);
-        return own.isEmpty() ? null : own;
-    }
-
     /**
-     * Continues a halted cache.
+     * Continues this halted cache with the votes it has in memory.
      */
-    protected MemoryVoteCache resume() throws IOException {
+    protected MemoryVoteCache resume() {
         MemoryVoteCache next = new MemoryVoteCache(plugin, voteTTL);
         next.copyFrom(this);
         return next;
+    }
+
+    /**
+     * Removes the votes of this halted cache from where they would be read again. They stay in memory.
+     *
+     * @return false if they are still there
+     */
+    protected boolean release() {
+        return true;
     }
 
     protected final void copyFrom(MemoryVoteCache other) {
@@ -167,22 +164,6 @@ public class MemoryVoteCache implements VoteCache {
             cacheLock.unlock();
         }
         sweep(); // This cache can have a shorter TTL.
-    }
-
-    /**
-     * Removes all votes.
-     *
-     * @return false if they are still there
-     */
-    protected boolean clear() {
-        cacheLock.lock();
-        try {
-            voteCache.clear();
-            playerVoteCache.clear();
-        } finally {
-            cacheLock.unlock();
-        }
-        return true;
     }
 
     /**
