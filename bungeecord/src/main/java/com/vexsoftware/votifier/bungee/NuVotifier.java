@@ -21,6 +21,7 @@ import com.vexsoftware.votifier.model.Vote;
 import com.vexsoftware.votifier.net.VotifierSession;
 import com.vexsoftware.votifier.net.protocol.v1crypto.RSAIO;
 import com.vexsoftware.votifier.net.protocol.v1crypto.RSAKeygen;
+import com.vexsoftware.votifier.util.ConfigErrors;
 import com.vexsoftware.votifier.util.IOUtil;
 import com.vexsoftware.votifier.util.KeyCreator;
 import com.vexsoftware.votifier.util.TokenUtil;
@@ -31,10 +32,12 @@ import net.md_5.bungee.api.plugin.PluginManager;
 import net.md_5.bungee.config.Configuration;
 import net.md_5.bungee.config.ConfigurationProvider;
 import net.md_5.bungee.config.YamlConfiguration;
+import org.yaml.snakeyaml.Yaml;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.StringWriter;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
@@ -147,8 +150,9 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
         // Load the configuration.
         try {
             configuration = ConfigurationProvider.getProvider(YamlConfiguration.class).load(config);
-        } catch (IOException e) {
-            throw new RuntimeException("Unable to load configuration", e);
+        } catch (IOException | RuntimeException e) {
+            // Without the cause, which would be logged as well.
+            throw new RuntimeException(ConfigErrors.describe("config.yml", e));
         }
 
         blockForwardingChannel(configuration.getSection("forwarding"));
@@ -172,18 +176,15 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
         }
 
         // Load Votifier tokens.
-        Map<String, Key> newTokens = new HashMap<>();
-        Configuration tokenSection = configuration.getSection("tokens");
+        Map<String, Key> newTokens;
 
+        // Not getSection, which creates a missing section.
         if (configuration.get("tokens") != null) {
-            for (String s : tokenSection.getKeys()) {
-                newTokens.put(s, KeyCreator.createKeyFrom(tokenSection.getString(s)));
-                getLogger().info("Loaded token for website: " + s);
-            }
+            newTokens = KeyCreator.createKeysFrom(toMap(configuration.getSection("tokens")), new JavaUtilLogger(getLogger()));
         } else {
             String token = TokenUtil.newToken();
             configuration.set("tokens", Collections.singletonMap("default", token));
-            newTokens.put("default", KeyCreator.createKeyFrom(token));
+            newTokens = Collections.singletonMap("default", KeyCreator.createKeyFrom(token));
             try {
                 ConfigurationProvider.getProvider(YamlConfiguration.class).save(configuration, config);
             } catch (IOException e) {
@@ -347,6 +348,15 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
         if ("pluginmessaging".equalsIgnoreCase(forwarding.getString("method", "none"))) {
             getChannelGuard().block(forwarding.getString("pluginMessaging.channel", "NuVotifier"));
         }
+    }
+
+    /**
+     * A Configuration splits names at their dots on every lookup, so it cannot return the value of such a name itself.
+     */
+    private static Map<?, ?> toMap(Configuration section) {
+        StringWriter yaml = new StringWriter();
+        ConfigurationProvider.getProvider(YamlConfiguration.class).save(section, yaml);
+        return new Yaml().load(yaml.toString());
     }
 
     private void stopUnusedCache(MemoryVoteCache cache) {

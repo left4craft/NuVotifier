@@ -99,12 +99,13 @@ public class FileVoteCache extends MemoryVoteCache {
         JsonObject players = object.getAsJsonObject("players");
         JsonObject servers = object.getAsJsonObject("servers");
 
+        // Older versions could store the same name in several spellings.
         for (String player : keySet(players)) {
-            playerVoteCache.put(player, readVotes(players.getAsJsonArray(player)));
+            playerVoteCache.computeIfAbsent(playerKey(player), k -> new HashSet<>()).addAll(readVotes(players.getAsJsonArray(player)));
         }
 
         for (String server : keySet(servers)) {
-            voteCache.put(server, readVotes(servers.getAsJsonArray(server)));
+            voteCache.computeIfAbsent(server, k -> new HashSet<>()).addAll(readVotes(servers.getAsJsonArray(server)));
         }
 
         if (resave) {
@@ -186,7 +187,8 @@ public class FileVoteCache extends MemoryVoteCache {
             // if, during our iteration, we TTL invalidated all of the votes
             if (entry.getValue().isEmpty())
                 entryItr.remove();
-            o.add(entry.getKey(), array);
+            else
+                o.add(entry.getKey(), array);
         }
         return o;
     }

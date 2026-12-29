@@ -49,7 +49,7 @@ public final class OnlineForwardPluginMessagingForwardingSource extends Abstract
         if (!fs.isPresent() || !isAllowed(fs.get().getServerInfo().getName()))
             attemptToAddToPlayerCache(v, v.getUsername());
         else if (!forwardSpecific(new VelocityBackendServer(plugin.getServer(), fs.get()), v))
-            attemptToAddToCache(v, fallbackServer);
+            attemptToAddToCache(v, fs.get().getServerInfo().getName());
     }
 
     @Subscribe

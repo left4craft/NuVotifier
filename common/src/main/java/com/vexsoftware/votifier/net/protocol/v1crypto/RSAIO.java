@@ -68,8 +68,8 @@ public class RSAIO {
         try {
             return Base64.getDecoder().decode(strContents);
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("Base64 decoding exception: This is probably due to a corrupted file, " +
-                    "but in case it isn't, here is a b64 representation of what we read: " + new String(Base64.getEncoder().encode(contents), StandardCharsets.UTF_8), e);
+            // Without the contents, because this gets logged and one of the files is the private key.
+            throw new IllegalArgumentException("Base64 decoding exception: " + f + " is probably corrupted.", e);
         }
     }
 

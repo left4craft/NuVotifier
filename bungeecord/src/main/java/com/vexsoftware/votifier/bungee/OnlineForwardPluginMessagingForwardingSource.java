@@ -47,7 +47,7 @@ public final class OnlineForwardPluginMessagingForwardingSource extends Abstract
         if (serverInfo == null || !isAllowed(serverInfo.getName()))
             attemptToAddToPlayerCache(v, v.getUsername());
         else if (!forwardSpecific(new BungeeBackendServer(serverInfo), v))
-            attemptToAddToCache(v, fallbackServer);
+            attemptToAddToCache(v, serverInfo.getName());
     }
 
     @Override

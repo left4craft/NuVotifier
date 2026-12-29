@@ -12,6 +12,7 @@ import com.vexsoftware.votifier.net.VotifierServerBootstrap;
 import com.vexsoftware.votifier.net.VotifierSession;
 import com.vexsoftware.votifier.support.forwarding.ServerFilter;
 import com.vexsoftware.votifier.support.forwarding.cache.VoteCache;
+import com.vexsoftware.votifier.util.KeyCreator;
 import com.vexsoftware.votifier.velocity.event.VotifierEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,10 +23,14 @@ import org.mockito.MockedConstruction;
 import org.slf4j.Logger;
 
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -33,6 +38,7 @@ import java.util.concurrent.CompletableFuture;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.*;
 
 public class VotifierPluginTest {
@@ -78,6 +84,48 @@ public class VotifierPluginTest {
     }
 
     @Test
+    public void testTokenNamesWithDots() throws IOException {
+        load("default = \"a\"\n\"minecraft-server-list.com\" = \"b\"\n\"www.site.org\" = 123\n\"list.net\" = [\"SECRET\"]", "method = \"none\"");
+        assertEquals(Map.of("default", KeyCreator.createKeyFrom("a"),
+                "minecraft-server-list.com", KeyCreator.createKeyFrom("b"),
+                "www.site.org", KeyCreator.createKeyFrom("123")), plugin.getTokens());
+        verify(plugin.logger).warn(contains("list.net"));
+        assertFalse(mockingDetails(plugin.logger).getInvocations().toString().contains("SECRET"));
+    }
+
+    @Test
+    public void testUnreadableConfigIsNotQuoted() throws IOException {
+        write("default = SECRET", "method = \"none\"");
+        assertFalse(plugin.reload());
+
+        ArgumentCaptor<Throwable> error = ArgumentCaptor.forClass(Throwable.class);
+        verify(plugin.logger).error(anyString(), error.capture());
+        assertEquals("Unable to read config.toml, see line 4.", error.getValue().getMessage());
+        assertNull(error.getValue().getCause());
+    }
+
+    @Test
+    public void testFailedLoadLeavesNoOpenPort() throws IOException {
+        int port;
+        try (ServerSocket free = new ServerSocket(0)) {
+            port = free.getLocalPort();
+        }
+        write("default = \"a\"", pluginMessaging("memory", "excludedServers = \"hub\""));
+        Path config = dir.resolve("config.toml");
+        Files.writeString(config, Files.readString(config).replace("port = 0", "port = " + port));
+
+        bootstraps.close();
+        plugin.onServerStart(null);
+        assertClosed(port);
+        assertFalse(plugin.reload());
+        assertClosed(port);
+    }
+
+    private static void assertClosed(int port) {
+        assertThrows(ConnectException.class, () -> new Socket("127.0.0.1", port).close());
+    }
+
+    @Test
     public void testGeneratedTokenIsNotLogged() throws IOException {
         assertTrue(plugin.reload());
 
@@ -105,8 +153,9 @@ public class VotifierPluginTest {
     }
 
     @Test
-    public void testChannelIsBlockedEvenIfLoadingFails() {
-        assertThrows(RuntimeException.class, () -> load("default = \"a\"", pluginMessaging("memory", "excludedServers = \"hub\"")));
+    public void testChannelIsBlockedEvenIfLoadingFails() throws IOException {
+        write("default = \"a\"", pluginMessaging("memory", "excludedServers = \"hub\""));
+        assertFalse(plugin.reload());
         assertFalse(pluginMessage(VelocityUtil.getId("nuvotifier:votes")).getResult().isAllowed());
     }
 
@@ -118,7 +167,8 @@ public class VotifierPluginTest {
         forward();
 
         // Neither a broken configuration, nor a pause, nor another cache loses the vote.
-        assertThrows(RuntimeException.class, () -> load("default = \"a\"", pluginMessaging("file", "excludedServers = \"hub\"")));
+        write("default = \"a\"", pluginMessaging("file", "excludedServers = \"hub\""));
+        assertFalse(plugin.reload());
         load("default = \"a\"", "method = \"none\"");
         load("default = \"a\"", pluginMessaging("file", ""));
         assertTrue(Files.readString(dir.resolve("votes.json")).contains("\"player\""));

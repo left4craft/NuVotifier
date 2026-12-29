@@ -21,6 +21,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -169,19 +170,25 @@ public class PMForwardingSourceTest {
     @Test
     public void testVotesFollowAPlayerWhoSwitchesServers() {
         MemoryVoteCache cache = new MemoryVoteCache(plugin, -1);
-        cache.addToCachePlayer(VOTE, "player");
+        for (int i = 0; i < 7; i++) cache.addToCachePlayer(new Vote("site", "player", "address", "" + i), "player");
 
         TestSource source = source(cache, "limbo");
         source.handlePlayerSwitch(lobby, "player");
-        source.handlePlayerSwitch(new TestServer("limbo"), "player"); // Excluded, so they wait.
-        scheduler.runDelayed();
-        assertEquals(0, lobby.received.size());
+        scheduler.runNextDelayed();
+        assertEquals(5, countVotes(lobby));
 
-        source.handlePlayerSwitch(lobby, "player");
+        // On an excluded server they wait again.
+        source.handlePlayerSwitch(new TestServer("limbo"), "player");
+        scheduler.runDelayed();
+        assertEquals(5, countVotes(lobby));
+
         source.handlePlayerSwitch(survival, "player");
         scheduler.runDelayed();
-        assertEquals(0, lobby.received.size());
-        assertEquals(1, survival.received.size());
+        assertEquals(2, countVotes(survival));
+    }
+
+    private static int countVotes(TestServer server) {
+        return server.received.stream().mapToInt(message -> message.split("serviceName", -1).length - 1).sum();
     }
 
     @Test
@@ -201,52 +208,6 @@ public class PMForwardingSourceTest {
         MemoryVoteCache used = new FileVoteCache(plugin, linkedFile, -1, oldCache).takeOver(oldCache);
         assertEquals(1, used.evict("lobby").size());
         assertEquals(1, used.evict("survival").size());
-    }
-
-    @Test
-    public void testDumpRateLimitsVotesPerMessage() {
-        TestSource source = sourceWithDumpRate(cacheWithLobbyVotes(5), 2);
-        source.onServerConnect(lobby);
-
-        scheduler.runNextDelayed();
-        assertEquals(2, services(lobby.received).size());
-        scheduler.runDelayed();
-        assertEquals(3, lobby.received.size());
-        assertEquals(Arrays.asList("site0", "site1", "site2", "site3", "site4"), services(lobby.received));
-    }
-
-    @Test
-    public void testUnsentVotesReturnToTheCacheBetweenSteps() {
-        for (boolean halt : new boolean[]{true, false}) {
-            lobby.received.clear();
-            lobby.online = true;
-            MemoryVoteCache cache = cacheWithLobbyVotes(5);
-            TestSource source = sourceWithDumpRate(cache, 2);
-            source.onServerConnect(lobby);
-            scheduler.runNextDelayed();
-
-            // Either the source stops or the server becomes empty after the first step.
-            if (halt) source.halt();
-            else lobby.online = false;
-            scheduler.runDelayed();
-
-            List<String> all = services(lobby.received);
-            assertEquals(2, all.size());
-            all.addAll(services(cache.evict("lobby")));
-            Collections.sort(all);
-            assertEquals(Arrays.asList("site0", "site1", "site2", "site3", "site4"), all);
-        }
-    }
-
-    @Test
-    public void testDumpRateBelowOneStillDelivers() {
-        for (int dumpRate : new int[]{0, -1}) {
-            lobby.received.clear();
-            sourceWithDumpRate(cacheWithLobbyVotes(2), dumpRate).onServerConnect(lobby);
-            scheduler.runNextDelayed();
-            scheduler.runNextDelayed();
-            assertEquals(Arrays.asList("site0", "site1"), services(lobby.received));
-        }
     }
 
     @Test
@@ -410,6 +371,91 @@ public class PMForwardingSourceTest {
 
         assertEquals(2, newCache.evict("lobby").size());
         assertEquals(1, newCache.evictPlayer("player").size());
+    }
+
+    @Test
+    public void testPlayerNameCaseDoesNotMatter() {
+        Locale before = Locale.getDefault();
+        Locale.setDefault(new Locale("tr")); // Lower case of I is not i here.
+        try {
+            MemoryVoteCache cache = new MemoryVoteCache(plugin, -1);
+            cache.addToCachePlayer(new Vote("site", "IRONMAN", "address", "1"), "IRONMAN");
+            source(cache).handlePlayerSwitch(lobby, "ironMan");
+            scheduler.runDelayed();
+
+            assertEquals(1, lobby.received.size());
+            assertTrue(lobby.received.get(0).contains("\"IRONMAN\""), lobby.received.get(0));
+        } finally {
+            Locale.setDefault(before);
+        }
+    }
+
+    @Test
+    public void testSpellingsInTheCacheFileMerge() throws IOException {
+        String vote = "[{\"serviceName\":\"site%d\",\"username\":\"%s\",\"address\":\"a\",\"timestamp\":\"1\",\"recorded\":1}]";
+        String votes = "{\"Steve\":" + String.format(vote, 1, "Steve") + ",\"STEVE\":" + String.format(vote, 2, "STEVE") + "}";
+        Files.write(dir.resolve("votes.json"),
+                ("{\"version\":2,\"players\":" + votes + ",\"servers\":" + votes + "}").getBytes(StandardCharsets.UTF_8));
+
+        fileCache().save();
+        FileVoteCache cache = fileCache();
+        assertEquals(Arrays.asList("site1", "site2"), services(cache.evictPlayer("steve")));
+        assertEquals(Arrays.asList("site1", "site2"), services(cache.evict("steve")));
+    }
+
+    @Test
+    public void testExpiredVotesLeaveNoServerInTheFile() throws Exception {
+        FileVoteCache cache = new FileVoteCache(plugin, new File(dir.toFile(), "votes.json"), 0);
+        cache.addToCache(VOTE, "lobby");
+        Thread.sleep(5);
+        cache.save();
+        assertFalse(new String(Files.readAllBytes(dir.resolve("votes.json")), StandardCharsets.UTF_8).contains("lobby"));
+    }
+
+    @Test
+    public void testDumpRateLimitsVotesPerMessage() {
+        TestSource source = sourceWithDumpRate(cacheWithLobbyVotes(5), 2);
+        source.onServerConnect(lobby);
+
+        scheduler.runNextDelayed();
+        assertEquals(2, services(lobby.received).size());
+        scheduler.runDelayed();
+        assertEquals(3, lobby.received.size());
+        assertEquals(Arrays.asList("site0", "site1", "site2", "site3", "site4"), services(lobby.received));
+    }
+
+    @Test
+    public void testDumpRateBelowOneStillDelivers() {
+        for (int dumpRate : new int[]{0, -1}) {
+            lobby.received.clear();
+            sourceWithDumpRate(cacheWithLobbyVotes(2), dumpRate).onServerConnect(lobby);
+            scheduler.runNextDelayed();
+            scheduler.runNextDelayed();
+            assertEquals(Arrays.asList("site0", "site1"), services(lobby.received));
+        }
+    }
+
+    @Test
+    public void testUnsentVotesReturnToTheCacheBetweenSteps() {
+        for (boolean halt : new boolean[]{true, false}) {
+            lobby.received.clear();
+            lobby.online = true;
+            MemoryVoteCache cache = cacheWithLobbyVotes(5);
+            TestSource source = sourceWithDumpRate(cache, 2);
+            source.onServerConnect(lobby);
+            scheduler.runNextDelayed();
+
+            // Either the source stops or the server becomes empty after the first step.
+            if (halt) source.halt();
+            else lobby.online = false;
+            scheduler.runDelayed();
+
+            List<String> all = services(lobby.received);
+            assertEquals(2, all.size());
+            all.addAll(services(cache.evict("lobby")));
+            Collections.sort(all);
+            assertEquals(Arrays.asList("site0", "site1", "site2", "site3", "site4"), all);
+        }
     }
 
     private static class TestSource extends AbstractPluginMessagingForwardingSource {

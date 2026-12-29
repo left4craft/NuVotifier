@@ -27,6 +27,7 @@ import com.vexsoftware.votifier.support.forwarding.ServerFilter;
 import com.vexsoftware.votifier.support.forwarding.cache.FileVoteCache;
 import com.vexsoftware.votifier.support.forwarding.cache.MemoryVoteCache;
 import com.vexsoftware.votifier.support.forwarding.proxy.ProxyForwardingVoteSource;
+import com.vexsoftware.votifier.util.ConfigErrors;
 import com.vexsoftware.votifier.util.IOUtil;
 import com.vexsoftware.votifier.util.KeyCreator;
 import com.vexsoftware.votifier.util.TokenUtil;
@@ -114,15 +115,9 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
             debug = config.getBoolean("debug", true);
 
         // Load Votifier tokens.
-        Map<String, Key> newTokens = new HashMap<>();
-        config.getTable("tokens").toMap().forEach((service, key) -> {
-            if (key instanceof String) {
-                newTokens.put(service, KeyCreator.createKeyFrom((String) key));
-                logger.info("Loaded token for website: " + service);
-            }
-        });
-
-        tokens = Collections.unmodifiableMap(newTokens);
+        Map<String, Object> websites = new HashMap<>();
+        config.getTable("tokens").toMap().forEach((service, token) -> websites.put(unquote(service), token));
+        tokens = Collections.unmodifiableMap(KeyCreator.createKeysFrom(websites, new SLF4JLogger(logger)));
 
         // Initialize the receiver.
         final String host = config.getString("host");
@@ -257,6 +252,13 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
         }
     }
 
+    /**
+     * toml4j keeps the quotes around a key that needs them, such as one with dots.
+     */
+    private static String unquote(String key) {
+        return key.length() > 1 && key.startsWith("\"") && key.endsWith("\"") ? key.substring(1, key.length() - 1) : key;
+    }
+
     private void stopUnusedCache(MemoryVoteCache cache) {
         if (cache == null) return;
         try {
@@ -283,18 +285,31 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
             getLogger().error("On halt, an exception was thrown. This may be fine!", ex);
         }
 
-        if (loadAndBind()) {
+        if (loadOrHalt()) {
             getLogger().info("Reload was successful.");
             return true;
         } else {
-            try {
-                halt();
-                getLogger().error("On reload, there was a problem with the configuration. Votifier currently does nothing!");
-            } catch (Exception ex) {
-                getLogger().error("On reload, there was a problem loading, and we could not re-halt the server. Votifier is in an unstable state!", ex);
-            }
+            getLogger().error("On reload, there was a problem with the configuration. Votifier currently does nothing!");
             return false;
         }
+    }
+
+    /**
+     * Leaves nothing running if loading fails, because an open port would accept votes that go nowhere.
+     */
+    private synchronized boolean loadOrHalt() {
+        try {
+            if (loadAndBind()) return true;
+        } catch (Exception ex) {
+            getLogger().error("There was a problem loading the configuration.", ex);
+        }
+
+        try {
+            halt();
+        } catch (Exception ex) {
+            getLogger().error("There was a problem loading, and we could not halt the server. Votifier is in an unstable state!", ex);
+        }
+        return false;
     }
 
     @Subscribe
@@ -305,10 +320,8 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
         this.getServer().getCommandManager().register("pnvreload", new NVReloadCmd(this));
         this.getServer().getCommandManager().register("ptestvote", new TestVoteCmd(this));
 
-        if (!loadAndBind()) {
-            halt(); // An open port would accept votes that go nowhere.
+        if (!loadOrHalt())
             gracefulExit();
-        }
     }
 
     @Subscribe
@@ -383,6 +396,9 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
 
             Files.copy(new ByteArrayInputStream(cfgStr.getBytes(StandardCharsets.UTF_8)), configPath, StandardCopyOption.REPLACE_EXISTING);
             return new Toml().read(cfgStr);
+        } catch (IOException | RuntimeException e) {
+            // Without the cause, which would be logged as well.
+            throw new RuntimeException(ConfigErrors.describe("config.toml", e));
         }
     }
 

@@ -33,6 +33,7 @@ import com.vexsoftware.votifier.platform.JavaUtilLogger;
 import com.vexsoftware.votifier.platform.LoggingAdapter;
 import com.vexsoftware.votifier.platform.VotifierPlugin;
 import com.vexsoftware.votifier.platform.scheduler.VotifierScheduler;
+import com.vexsoftware.votifier.util.ConfigErrors;
 import com.vexsoftware.votifier.util.IOUtil;
 import com.vexsoftware.votifier.util.KeyCreator;
 import com.vexsoftware.votifier.util.TokenUtil;
@@ -50,7 +51,6 @@ import java.nio.file.StandardCopyOption;
 import java.security.Key;
 import java.security.KeyPair;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.logging.Level;
 
@@ -157,11 +157,20 @@ public class NuVotifierBukkit extends JavaPlugin implements VoteHandler, Votifie
             }
         }
 
-        YamlConfiguration cfg;
+        YamlConfiguration cfg = new YamlConfiguration();
+        // Bukkit splits names at the separator, and the names of tokens have dots.
+        YamlConfiguration tokenCfg = new YamlConfiguration();
+        tokenCfg.options().pathSeparator('\n');
         File rsaDirectory = new File(getDataFolder(), "rsa");
 
-        // Load configuration.
-        cfg = YamlConfiguration.loadConfiguration(config);
+        // Load configuration. YamlConfiguration.loadConfiguration would log the error and carry on with an empty one.
+        try {
+            cfg.load(config);
+            tokenCfg.load(config);
+        } catch (Exception ex) {
+            getLogger().severe(ConfigErrors.describe("config.yml", ex));
+            return false;
+        }
 
         /*
          * Create RSA directory and keys if it does not exist; otherwise, read
@@ -192,20 +201,15 @@ public class NuVotifierBukkit extends JavaPlugin implements VoteHandler, Votifie
         }
 
         // Load Votifier tokens.
-        Map<String, Key> newTokens = new HashMap<>();
-        ConfigurationSection tokenSection = cfg.getConfigurationSection("tokens");
+        Map<String, Key> newTokens;
+        ConfigurationSection tokenSection = tokenCfg.getConfigurationSection("tokens");
 
         if (tokenSection != null) {
-            Map<String, Object> websites = tokenSection.getValues(false);
-            for (Map.Entry<String, Object> website : websites.entrySet()) {
-                newTokens.put(website.getKey(), KeyCreator.createKeyFrom(website.getValue().toString()));
-                getLogger().info("Loaded token for website: " + website.getKey());
-            }
+            newTokens = KeyCreator.createKeysFrom(tokenSection.getValues(false), pluginLogger);
         } else {
             String token = TokenUtil.newToken();
-            tokenSection = cfg.createSection("tokens");
-            tokenSection.set("default", token);
-            newTokens.put("default", KeyCreator.createKeyFrom(token));
+            cfg.set("tokens.default", token);
+            newTokens = Collections.singletonMap("default", KeyCreator.createKeyFrom(token));
             try {
                 cfg.save(config);
             } catch (IOException e) {
