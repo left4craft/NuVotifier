@@ -22,6 +22,7 @@ import com.vexsoftware.votifier.platform.LoggingAdapter;
 import com.vexsoftware.votifier.platform.ProxyVotifierPlugin;
 import com.vexsoftware.votifier.platform.scheduler.VotifierScheduler;
 import com.vexsoftware.votifier.support.forwarding.ForwardingVoteSource;
+import com.vexsoftware.votifier.support.forwarding.ReloadableVoteSource;
 import com.vexsoftware.votifier.support.forwarding.ServerFilter;
 import com.vexsoftware.votifier.support.forwarding.cache.FileVoteCache;
 import com.vexsoftware.votifier.support.forwarding.cache.MemoryVoteCache;
@@ -70,6 +71,13 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
     private VotifierScheduler scheduler;
 
     private synchronized boolean loadAndBind() {
+        if (!load()) return false;
+        // Not after a failed load, so votes from the meantime wait for the next one.
+        voteSource.open(forwardingMethod);
+        return true;
+    }
+
+    private boolean load() {
         // Load configuration.
         Toml config;
         try {
@@ -178,6 +186,14 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
                     getLogger().error("Unload to load file cache. Votes will be lost!", e);
                 }
             }
+            if (newCache != null) {
+                try {
+                    newCache = newCache.takeOver(voteCache);
+                } catch (IOException e) {
+                    getLogger().error("Unable to take over the cached votes.", e);
+                }
+                voteCache = newCache;
+            }
 
             try {
                 if (!onlyJoinedServer) {
@@ -187,7 +203,6 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
                     forwardingMethod = new OnlineForwardPluginMessagingForwardingSource(channel, filter, this, newCache, fallbackServer, dumpRate);
                     getLogger().info("Forwarding votes over PluginMessaging channel '" + channel + "' for vote forwarding for online players!");
                 }
-                useCache(newCache);
             } catch (RuntimeException e) {
                 getLogger().error("NuVotifier could not set up PluginMessaging for vote forwarding!", e);
                 stopUnusedCache(newCache);
@@ -245,12 +260,6 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
         }
     }
 
-    private void useCache(MemoryVoteCache newCache) {
-        if (newCache == null) return;
-        if (voteCache != null) newCache.takeOver(voteCache);
-        voteCache = newCache;
-    }
-
     private void stopUnusedCache(MemoryVoteCache cache) {
         if (cache == null) return;
         try {
@@ -266,11 +275,8 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
             bootstrap = null;
         }
 
-        ForwardingVoteSource source = forwardingMethod;
-        if (source != null) {
-            forwardingMethod = null;
-            source.halt();
-        }
+        forwardingMethod = null;
+        voteSource.close();
     }
 
     public synchronized boolean reload() {
@@ -413,7 +419,8 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
     /**
      * Method used to forward votes to downstream servers
      */
-    private volatile ForwardingVoteSource forwardingMethod;
+    private ForwardingVoteSource forwardingMethod;
+    private final ReloadableVoteSource voteSource = new ReloadableVoteSource();
 
     /**
      * The cache of the current or last forwarding source. Its votes move to the next cache on reload.
@@ -465,9 +472,8 @@ public class VotifierPlugin implements VoteHandler, ProxyVotifierPlugin {
         }
 
         server.getEventManager().fire(new VotifierEvent(vote)).thenAccept(v -> {
-            ForwardingVoteSource source = forwardingMethod;
-            if (v.getResult().isAllowed() && source != null) {
-                source.forward(v.getVote());
+            if (v.getResult().isAllowed()) {
+                voteSource.forward(v.getVote());
             }
         });
     }

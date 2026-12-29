@@ -204,4 +204,17 @@ public class VotifierPluginTest {
                 new ServerFilter(Collections.singleton("Hub"), false), plugin, cache, 5).onServerConnected(event);
         verify(cache, never()).evict(any());
     }
+
+    @Test
+    public void testBroadcastDeliversVotesWaitingForAPlayer() {
+        RegisteredServer hub = mock(RegisteredServer.class);
+        when(hub.getServerInfo()).thenReturn(new ServerInfo("Hub", new InetSocketAddress("127.0.0.1", 1)));
+        Player player = mock(Player.class);
+        when(player.getUsername()).thenReturn("player");
+
+        VoteCache cache = mock(VoteCache.class);
+        new PluginMessagingForwardingSource("nuvotifier:votes", new ServerFilter(Collections.emptySet(), false), plugin, cache, 5)
+                .onServerConnected(new ServerConnectedEvent(player, hub, null));
+        verify(cache).evictPlayer("player");
+    }
 }

@@ -12,6 +12,7 @@ import com.vexsoftware.votifier.platform.ProxyVotifierPlugin;
 import com.vexsoftware.votifier.bungee.events.VotifierEvent;
 import com.vexsoftware.votifier.platform.scheduler.VotifierScheduler;
 import com.vexsoftware.votifier.support.forwarding.ForwardingVoteSource;
+import com.vexsoftware.votifier.support.forwarding.ReloadableVoteSource;
 import com.vexsoftware.votifier.support.forwarding.ServerFilter;
 import com.vexsoftware.votifier.support.forwarding.cache.FileVoteCache;
 import com.vexsoftware.votifier.support.forwarding.cache.MemoryVoteCache;
@@ -74,7 +75,8 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
     /**
      * Method used to forward votes to downstream servers
      */
-    private volatile ForwardingVoteSource forwardingMethod;
+    private ForwardingVoteSource forwardingMethod;
+    private final ReloadableVoteSource voteSource = new ReloadableVoteSource();
 
     /**
      * The cache of the current or last forwarding source. Its votes move to the next cache on reload.
@@ -87,6 +89,12 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
     private LoggingAdapter pluginLogger;
 
     private synchronized void loadAndBind() {
+        load();
+        // Not after a failed load, so votes from the meantime wait for the next one.
+        voteSource.open(forwardingMethod);
+    }
+
+    private void load() {
         if (!getDataFolder().exists()) {
             if (!getDataFolder().mkdir()) {
                 throw new RuntimeException("Unable to create the plugin data folder " + getDataFolder());
@@ -259,6 +267,14 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
                     getLogger().log(Level.SEVERE, "Unload to load file cache. Votes will be lost!", e);
                 }
             }
+            if (newCache != null) {
+                try {
+                    newCache = newCache.takeOver(voteCache);
+                } catch (IOException e) {
+                    getLogger().log(Level.SEVERE, "Unable to take over the cached votes.", e);
+                }
+                voteCache = newCache;
+            }
 
             try {
                 if (!onlyJoinedServer) {
@@ -268,7 +284,6 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
                     forwardingMethod = new OnlineForwardPluginMessagingForwardingSource(channel, this, filter, newCache, fallbackServer, dumpRate);
                     getLogger().info("Forwarding votes over PluginMessaging channel '" + channel + "' for vote forwarding for online players!");
                 }
-                useCache(newCache);
             } catch (RuntimeException e) {
                 getLogger().log(Level.SEVERE, "NuVotifier could not set up PluginMessaging for vote forwarding!", e);
                 stopUnusedCache(newCache);
@@ -333,12 +348,6 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
         }
     }
 
-    private void useCache(MemoryVoteCache newCache) {
-        if (newCache == null) return;
-        if (voteCache != null) newCache.takeOver(voteCache);
-        voteCache = newCache;
-    }
-
     private void stopUnusedCache(MemoryVoteCache cache) {
         if (cache == null) return;
         try {
@@ -355,11 +364,8 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
             bootstrap = null;
         }
 
-        ForwardingVoteSource source = forwardingMethod;
-        if (source != null) {
-            forwardingMethod = null;
-            source.halt();
-        }
+        forwardingMethod = null;
+        voteSource.close();
     }
 
     public synchronized boolean reload() {
@@ -403,9 +409,8 @@ public class NuVotifier extends Plugin implements VoteHandler, ProxyVotifierPlug
 
         getProxy().getScheduler().runAsync(this, () -> {
             VotifierEvent event = getProxy().getPluginManager().callEvent(new VotifierEvent(vote));
-            ForwardingVoteSource source = forwardingMethod;
-            if (!event.isCancelled() && source != null) {
-                source.forward(vote);
+            if (!event.isCancelled()) {
+                voteSource.forward(vote);
             }
         });
     }

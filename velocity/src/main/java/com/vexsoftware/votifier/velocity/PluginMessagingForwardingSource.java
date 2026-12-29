@@ -2,6 +2,7 @@ package com.vexsoftware.votifier.velocity;
 
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
+import com.vexsoftware.votifier.platform.BackendServer;
 import com.vexsoftware.votifier.support.forwarding.AbstractPluginMessagingForwardingSource;
 import com.vexsoftware.votifier.support.forwarding.ServerFilter;
 import com.vexsoftware.votifier.support.forwarding.cache.VoteCache;
@@ -19,7 +20,9 @@ public class PluginMessagingForwardingSource extends AbstractPluginMessagingForw
 
     @Subscribe
     public void onServerConnected(final ServerConnectedEvent e) { //Attempt to resend any votes that were previously cached.
-        onServerConnect(new VelocityBackendServer(plugin.getServer(), e.getServer()));
+        BackendServer server = new VelocityBackendServer(plugin.getServer(), e.getServer());
+        onServerConnect(server);
+        handlePlayerSwitch(server, e.getPlayer().getUsername()); // Left from when votes only went to the joined server.
     }
 
     @Override

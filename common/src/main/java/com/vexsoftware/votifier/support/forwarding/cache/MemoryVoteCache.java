@@ -16,8 +16,9 @@ import java.util.concurrent.locks.ReentrantLock;
  */
 public class MemoryVoteCache implements VoteCache {
 
+    protected final VotifierPlugin plugin;
     private final LoggingAdapter l;
-    private final long voteTTL;
+    protected final long voteTTL;
 
     protected final Map<String, Collection<VoteWithRecordedTimestamp>> voteCache;
     protected final Map<String, Collection<VoteWithRecordedTimestamp>> playerVoteCache;
@@ -30,6 +31,7 @@ public class MemoryVoteCache implements VoteCache {
         voteCache = new HashMap<>();
         playerVoteCache = new HashMap<>();
 
+        this.plugin = p;
         this.voteTTL = voteTTL;
 
         this.l = p.getPluginLogger();
@@ -101,13 +103,49 @@ public class MemoryVoteCache implements VoteCache {
     }
 
     /**
-     * Moves every vote of a halted cache into this one.
+     * Moves every vote of a halted cache into this one. Only one of the two may own the votes afterwards, in memory and
+     * on disk, or they are sent twice.
      *
-     * @param retired The cache this one replaces
+     * @param retired The cache this one replaces, or null
+     * @return The cache to use. If the votes cannot be moved, this one is halted and the retired one goes on.
      */
-    public void takeOver(MemoryVoteCache retired) {
+    public MemoryVoteCache takeOver(MemoryVoteCache retired) throws IOException {
+        if (retired == null) return this;
+
         copyFrom(retired);
-        retired.clear();
+        if (retired.clear()) return this;
+        return giveBack(retired);
+    }
+
+    protected final MemoryVoteCache giveBack(MemoryVoteCache retired) throws IOException {
+        l.error("Unable to move the cached votes to another cache. The previous cache stays in use.");
+        cacheLock.lock();
+        try {
+            retired.voteCache.forEach((server, votes) -> voteCache.computeIfPresent(server, (k, own) -> without(own, votes)));
+            retired.playerVoteCache.forEach((player, votes) -> playerVoteCache.computeIfPresent(player, (k, own) -> without(own, votes)));
+        } finally {
+            cacheLock.unlock();
+        }
+        try {
+            halt();
+        } catch (IOException e) {
+            l.error("Unable to save cached votes.", e);
+        }
+        return retired.resume();
+    }
+
+    private static Collection<VoteWithRecordedTimestamp> without(Collection<VoteWithRecordedTimestamp> own, Collection<VoteWithRecordedTimestamp> votes) {
+        own.removeAll(votes);
+        return own.isEmpty() ? null : own;
+    }
+
+    /**
+     * Continues a halted cache.
+     */
+    protected MemoryVoteCache resume() throws IOException {
+        MemoryVoteCache next = new MemoryVoteCache(plugin, voteTTL);
+        next.copyFrom(this);
+        return next;
     }
 
     protected final void copyFrom(MemoryVoteCache other) {
@@ -128,9 +166,15 @@ public class MemoryVoteCache implements VoteCache {
         } finally {
             cacheLock.unlock();
         }
+        sweep(); // This cache can have a shorter TTL.
     }
 
-    protected void clear() {
+    /**
+     * Removes all votes.
+     *
+     * @return false if they are still there
+     */
+    protected boolean clear() {
         cacheLock.lock();
         try {
             voteCache.clear();
@@ -138,6 +182,7 @@ public class MemoryVoteCache implements VoteCache {
         } finally {
             cacheLock.unlock();
         }
+        return true;
     }
 
     /**

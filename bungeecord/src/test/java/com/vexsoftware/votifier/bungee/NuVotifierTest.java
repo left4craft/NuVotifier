@@ -3,12 +3,14 @@ package com.vexsoftware.votifier.bungee;
 import com.vexsoftware.votifier.model.Vote;
 import com.vexsoftware.votifier.net.VotifierServerBootstrap;
 import com.vexsoftware.votifier.net.VotifierSession;
+import com.vexsoftware.votifier.support.forwarding.ReloadableVoteSource;
 import com.vexsoftware.votifier.support.forwarding.ServerFilter;
 import com.vexsoftware.votifier.support.forwarding.cache.VoteCache;
 import net.md_5.bungee.api.ProxyServer;
 import net.md_5.bungee.api.config.ServerInfo;
 import net.md_5.bungee.api.connection.Connection;
 import net.md_5.bungee.api.event.PluginMessageEvent;
+import net.md_5.bungee.api.event.ServerConnectedEvent;
 import net.md_5.bungee.event.EventBus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +20,7 @@ import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
@@ -43,7 +46,7 @@ public class NuVotifierTest {
     Path dir;
 
     @BeforeEach
-    public void setUp() {
+    public void setUp() throws Exception {
         proxyStatic = mockStatic(ProxyServer.class);
         proxyStatic.when(ProxyServer::getInstance).thenReturn(proxy);
         bootstraps = mockConstruction(VotifierServerBootstrap.class);
@@ -57,7 +60,15 @@ public class NuVotifierTest {
         doReturn(dir.toFile()).when(plugin).getDataFolder();
         doReturn(mock(Logger.class)).when(plugin).getLogger();
         doReturn(proxy).when(plugin).getProxy();
-        doReturn(guard).when(plugin).getChannelGuard();
+        setField("channelGuard", guard);
+        setField("voteSource", new ReloadableVoteSource());
+    }
+
+    /** Mocks skip the initializers of fields. */
+    private void setField(String name, Object value) throws ReflectiveOperationException {
+        Field field = NuVotifier.class.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(plugin, value);
     }
 
     @AfterEach
@@ -150,6 +161,18 @@ public class NuVotifierTest {
 
         assertTrue(pluginMessage("nuvotifier:votes").isCancelled());
         assertFalse(pluginMessage("other:channel").isCancelled());
+    }
+
+    @Test
+    public void testBroadcastDeliversVotesWaitingForAPlayer() {
+        ServerConnectedEvent event = mock(ServerConnectedEvent.class, RETURNS_DEEP_STUBS);
+        when(event.getServer().getInfo().getName()).thenReturn("Hub");
+        when(event.getPlayer().getName()).thenReturn("player");
+
+        VoteCache cache = mock(VoteCache.class);
+        new PluginMessagingForwardingSource("nuvotifier:votes", new ServerFilter(Collections.emptySet(), false), plugin, cache, 5)
+                .onServerConnected(event);
+        verify(cache).evictPlayer("player");
     }
 
     @Test

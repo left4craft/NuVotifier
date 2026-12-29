@@ -1,5 +1,6 @@
 package com.vexsoftware.votifier.bungee;
 
+import com.vexsoftware.votifier.platform.BackendServer;
 import com.vexsoftware.votifier.support.forwarding.AbstractPluginMessagingForwardingSource;
 import com.vexsoftware.votifier.support.forwarding.ServerFilter;
 import com.vexsoftware.votifier.support.forwarding.cache.VoteCache;
@@ -29,6 +30,8 @@ public class PluginMessagingForwardingSource extends AbstractPluginMessagingForw
 
     @EventHandler
     public void onServerConnected(final ServerConnectedEvent e) { //Attempt to resend any votes that were previously cached.
-        onServerConnect(new BungeeBackendServer(e.getServer().getInfo()));
+        BackendServer server = new BungeeBackendServer(e.getServer().getInfo());
+        onServerConnect(server);
+        handlePlayerSwitch(server, e.getPlayer().getName()); // Left from when votes only went to the joined server.
     }
 }

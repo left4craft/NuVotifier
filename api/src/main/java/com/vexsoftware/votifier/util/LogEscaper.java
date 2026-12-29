@@ -22,22 +22,17 @@ public final class LogEscaper {
     public static String escape(String text) {
         if (text == null) return "null";
 
-        StringBuilder escaped = null;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (isUnsafe(c)) {
-                if (escaped == null) escaped = new StringBuilder(text.length() + 16).append(text, 0, i);
-                switch (c) {
-                    case '\n': escaped.append("\\n"); break;
-                    case '\r': escaped.append("\\r"); break;
-                    case '\t': escaped.append("\\t"); break;
-                    default: escaped.append(String.format("\\u%04x", (int) c));
-                }
-            } else if (escaped != null) {
-                escaped.append(c);
-            }
-        }
-        return escaped == null ? text : escaped.toString();
+        if (text.codePoints().noneMatch(LogEscaper::isUnsafe)) return text;
+
+        StringBuilder escaped = new StringBuilder(text.length() + 16);
+        text.codePoints().forEach(c -> {
+            if (!isUnsafe(c)) escaped.appendCodePoint(c);
+            else if (c == '\n') escaped.append("\\n");
+            else if (c == '\r') escaped.append("\\r");
+            else if (c == '\t') escaped.append("\\t");
+            else for (char unit : Character.toChars(c)) escaped.append(String.format("\\u%04x", (int) unit));
+        });
+        return escaped.toString();
     }
 
     /**
@@ -50,7 +45,7 @@ public final class LogEscaper {
         return isUnsafe(throwable, identitySet()) ? copy(throwable, identitySet()) : throwable;
     }
 
-    private static boolean isUnsafe(char c) {
+    private static boolean isUnsafe(int c) {
         // The last two are the Unicode line and paragraph separators.
         return Character.isISOControl(c) || Character.getType(c) == Character.FORMAT || c == 0x2028 || c == 0x2029;
     }
@@ -59,7 +54,7 @@ public final class LogEscaper {
         if (t == null || !seen.add(t)) return false;
 
         String text = t.toString();
-        if (text != null && text.chars().anyMatch(c -> isUnsafe((char) c))) return true;
+        if (text != null && text.codePoints().anyMatch(LogEscaper::isUnsafe)) return true;
         for (Throwable suppressed : t.getSuppressed()) {
             if (isUnsafe(suppressed, seen)) return true;
         }

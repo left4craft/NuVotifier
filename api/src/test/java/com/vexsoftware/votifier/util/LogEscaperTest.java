@@ -25,6 +25,15 @@ public class LogEscaperTest {
     }
 
     @Test
+    public void testLooksAtWholeCodePoints() {
+        String tag = new String(Character.toChars(0xE0001)); // invisible formatting outside the BMP
+        String emoji = new String(Character.toChars(0x1F600));
+        assertEquals(emoji + "\\udb40\\udc01", LogEscaper.escape(emoji + tag));
+        assertSame(emoji, LogEscaper.escape(emoji));
+        assertFalse(LogEscaper.escape(new Exception(tag)).getMessage().contains(tag));
+    }
+
+    @Test
     public void testLeavesSafeTextAlone() {
         String text = "Minecraft-Server-List.com J\u00fcrgen \\n {}";
         assertSame(text, LogEscaper.escape(text));

@@ -139,13 +139,18 @@ public class FileVoteCache extends MemoryVoteCache {
     }
 
     public void save() throws IOException {
+        write(playerVoteCache, voteCache);
+    }
+
+    private void write(Map<String, Collection<VoteWithRecordedTimestamp>> players,
+                       Map<String, Collection<VoteWithRecordedTimestamp>> servers) throws IOException {
         JsonObject votesObject = new JsonObject();
 
         cacheLock.lock();
         try {
             votesObject.addProperty("version", 2);
-            votesObject.add("players", serializeMap(playerVoteCache));
-            votesObject.add("servers", serializeMap(voteCache));
+            votesObject.add("players", serializeMap(players));
+            votesObject.add("servers", serializeMap(servers));
         } finally {
             cacheLock.unlock();
         }
@@ -198,19 +203,33 @@ public class FileVoteCache extends MemoryVoteCache {
     }
 
     @Override
-    public void takeOver(MemoryVoteCache retired) {
-        if (resumed) return; // The constructor has copied the votes, and the file belongs to this cache now.
+    public MemoryVoteCache takeOver(MemoryVoteCache retired) throws IOException {
+        if (resumed) return this; // The constructor has copied the votes, and the file belongs to this cache now.
+        if (retired == null) return this;
 
         copyFrom(retired);
-        // Empty the old cache only when its votes are safe in this file.
-        if (trySave()) retired.clear();
+        // Votes that only were in memory do not get any less safe if this fails.
+        if (!trySave() && retired instanceof FileVoteCache) return giveBack(retired);
+        if (retired.clear()) return this;
+        return giveBack(retired);
     }
 
     @Override
-    protected void clear() {
-        super.clear();
-        // The votes belong to another cache now, so they must not come back from this file.
-        trySave();
+    protected FileVoteCache resume() throws IOException {
+        return new FileVoteCache(plugin, cacheFile, voteTTL, this);
+    }
+
+    @Override
+    protected boolean clear() {
+        try {
+            synchronized (saveLock) {
+                write(new HashMap<>(), new HashMap<>());
+            }
+        } catch (IOException e) {
+            l.error("Unable to remove cached votes from " + cacheFile, e);
+            return false;
+        }
+        return super.clear();
     }
 
     private boolean usesSameFile(MemoryVoteCache other) {

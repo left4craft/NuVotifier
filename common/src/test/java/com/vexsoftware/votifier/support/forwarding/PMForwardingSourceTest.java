@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -179,17 +180,81 @@ public class PMForwardingSourceTest {
     }
 
     @Test
-    public void testOldFileKeepsVotesIfTheNewOneCannotBeSaved() throws IOException {
+    public void testPreviousCacheStaysIfTheNewFileCannotBeSaved() throws IOException {
         FileVoteCache oldCache = fileCache();
         oldCache.addToCache(VOTE, "lobby");
         oldCache.halt();
 
         File missingDir = new File(dir.toFile(), "missing/votes.json");
-        FileVoteCache newCache = new FileVoteCache(plugin, missingDir, -1, oldCache);
-        newCache.takeOver(oldCache);
+        MemoryVoteCache used = new FileVoteCache(plugin, missingDir, -1, oldCache).takeOver(oldCache);
+        assertEquals(1, used.evict("lobby").size());
 
-        assertEquals(1, newCache.evict("lobby").size());
-        assertEquals(1, fileCache().evict("lobby").size());
+        // Delivered, so it must not come back from the first file.
+        used.halt();
+        assertEquals(0, fileCache().evict("lobby").size());
+    }
+
+    @Test
+    public void testPreviousCacheStaysIfItsFileCannotBeEmptied() throws IOException {
+        File otherFile = new File(dir.toFile(), "other.json");
+        for (boolean toMemory : new boolean[]{true, false}) {
+            FileVoteCache oldCache = fileCache();
+            oldCache.addToCache(VOTE, "lobby");
+            oldCache.halt();
+
+            // A directory in place of the file makes writing fail.
+            Path file = dir.resolve("votes.json");
+            Path aside = Files.move(file, dir.resolve("aside.json"));
+            Files.createDirectory(file);
+            MemoryVoteCache newCache = toMemory ? new MemoryVoteCache(plugin, -1) : new FileVoteCache(plugin, otherFile, -1, oldCache);
+            MemoryVoteCache used = newCache.takeOver(oldCache);
+            Files.delete(file);
+            Files.move(aside, file);
+
+            assertEquals(0, newCache.evict("lobby").size());
+            assertEquals(1, used.evict("lobby").size());
+            used.halt();
+            assertEquals(0, fileCache().evict("lobby").size());
+        }
+        assertEquals(0, new FileVoteCache(plugin, otherFile, -1).evict("lobby").size());
+    }
+
+    @Test
+    public void testShorterCacheTimeAppliesToVotesTakenOver() throws IOException {
+        long twoDaysAgo = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(2);
+        Files.write(dir.resolve("votes.json"), ("{\"version\":2,\"players\":{},\"servers\":{\"lobby\":[{\"serviceName\":\"site\","
+                + "\"username\":\"player\",\"address\":\"address\",\"timestamp\":\"1\",\"recorded\":" + twoDaysAgo + "}]}}").getBytes(StandardCharsets.UTF_8));
+        FileVoteCache oldCache = fileCache();
+        oldCache.addToCache(VOTE, "lobby");
+        oldCache.halt();
+
+        FileVoteCache sameFile = new FileVoteCache(plugin, new File(dir.toFile(), "votes.json"), 1, oldCache);
+        assertEquals(1, sameFile.evict("lobby").size());
+        MemoryVoteCache memory = new MemoryVoteCache(plugin, 1);
+        memory.takeOver(oldCache);
+        assertEquals(1, memory.evict("lobby").size());
+    }
+
+    @Test
+    public void testVotesWaitForAReload() {
+        ReloadableVoteSource votes = new ReloadableVoteSource();
+        ForwardingVoteSource first = mock(ForwardingVoteSource.class);
+        ForwardingVoteSource second = mock(ForwardingVoteSource.class);
+
+        votes.forward(VOTE);
+        votes.open(first);
+        verify(first).forward(VOTE);
+
+        votes.close();
+        verify(first).halt();
+        votes.forward(VOTE);
+        votes.open(second);
+        verify(second).forward(VOTE);
+        verifyNoMoreInteractions(first, second);
+
+        votes.close();
+        votes.open(null);
+        votes.forward(VOTE);
     }
 
     @Test
@@ -228,7 +293,7 @@ public class PMForwardingSourceTest {
     }
 
     @Test
-    public void testMemoryCacheMovesToTheNextCache() {
+    public void testMemoryCacheMovesToTheNextCache() throws IOException {
         MemoryVoteCache oldCache = new MemoryVoteCache(plugin, -1);
         oldCache.addToCache(VOTE, "lobby");
         oldCache.addToCachePlayer(VOTE, "player");
