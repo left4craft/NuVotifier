@@ -1,11 +1,9 @@
 package com.vexsoftware.votifier.velocity;
 
 import com.velocitypowered.api.event.Subscribe;
-import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ServerConnection;
-import com.velocitypowered.api.proxy.messages.ChannelIdentifier;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.vexsoftware.votifier.model.Vote;
 import com.vexsoftware.votifier.platform.BackendServer;
@@ -19,23 +17,21 @@ public final class OnlineForwardPluginMessagingForwardingSource extends Abstract
 
     private final String fallbackServer;
     private final VotifierPlugin plugin;
-    private final ChannelIdentifier velocityChannelId;
 
     public OnlineForwardPluginMessagingForwardingSource(String channel, ServerFilter serverFilter, VotifierPlugin plugin, VoteCache cache, String fallbackServer, int dumpRate) {
         super(channel, serverFilter, plugin, cache, dumpRate);
         this.fallbackServer = fallbackServer;
         this.plugin = plugin;
-        this.velocityChannelId = VelocityUtil.getId(channel);
-        plugin.getServer().getChannelRegistrar().register(velocityChannelId);
+        plugin.openForwardingChannel(channel);
         plugin.getServer().getEventManager().register(plugin, this);
     }
 
     @Override
-    public void forward(Vote v) {
+    protected void forwardVote(Vote v) {
         Optional<Player> p = plugin.getServer().getPlayer(v.getUsername());
         Optional<ServerConnection> sc = p.flatMap(Player::getCurrentServer);
         if (sc.isPresent() &&
-                serverFilter.isAllowed(sc.get().getServerInfo().getName())
+                isAllowed(sc.get().getServerInfo().getName())
         ) {
             if (forwardSpecific(new VelocityBackendServer(plugin.getServer(), sc.get().getServer()), v)) {
                 if (plugin.isDebug()) {
@@ -49,7 +45,8 @@ public final class OnlineForwardPluginMessagingForwardingSource extends Abstract
                 Optional.empty() :
                 plugin.getServer().getServer(fallbackServer);
         // nowhere to fall back to, yet still not online. lets save this vote yet!
-        if (!fs.isPresent())
+        // an excluded fallback counts as no fallback, the vote waits until the player joins an allowed server
+        if (!fs.isPresent() || !isAllowed(fs.get().getServerInfo().getName()))
             attemptToAddToPlayerCache(v, v.getUsername());
         else if (!forwardSpecific(new VelocityBackendServer(plugin.getServer(), fs.get()), v))
             attemptToAddToCache(v, fallbackServer);
@@ -62,10 +59,8 @@ public final class OnlineForwardPluginMessagingForwardingSource extends Abstract
         handlePlayerSwitch(server, e.getPlayer().getUsername());
     }
 
-    @Subscribe
-    public void onPluginMessage(PluginMessageEvent e) {
-        if (e.getIdentifier().equals(velocityChannelId)) {
-            e.setResult(PluginMessageEvent.ForwardResult.handled());
-        }
+    @Override
+    protected void unregisterListeners() {
+        plugin.getServer().getEventManager().unregisterListener(plugin, this);
     }
 }

@@ -1,6 +1,7 @@
 package com.vexsoftware.votifier.support.forwarding.proxy.client;
 
 import com.vexsoftware.votifier.model.Vote;
+import com.vexsoftware.votifier.util.LogEscaper;
 
 public class VoteRequest {
     private final String challenge;
@@ -22,7 +23,7 @@ public class VoteRequest {
     @Override
     public String toString() {
         return "VoteRequest{" +
-                "challenge='" + challenge + '\'' +
+                "challenge='" + LogEscaper.escape(challenge) + '\'' +
                 ", vote=" + vote +
                 '}';
     }

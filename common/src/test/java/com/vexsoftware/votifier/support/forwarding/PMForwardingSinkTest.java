@@ -3,14 +3,28 @@ package com.vexsoftware.votifier.support.forwarding;
 import com.vexsoftware.votifier.model.Vote;
 import org.junit.jupiter.api.Test;
 
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class PMForwardingSinkTest {
+
+    @Test
+    public void testMalformedMessageIsReported() {
+        AbstractPluginMessagingForwardingSink sink = new AbstractPluginMessagingForwardingSink(v -> {}) {
+            @Override
+            public void halt() {
+
+            }
+        };
+        assertThrows(UncheckedIOException.class,
+                () -> sink.handlePluginMessage("{\"a\":tru e,,}".getBytes(StandardCharsets.UTF_8)));
+    }
 
     @Test
     public void testSuccessfulMultiDecode() throws Exception {

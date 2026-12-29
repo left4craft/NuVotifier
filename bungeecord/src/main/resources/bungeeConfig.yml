@@ -28,6 +28,7 @@ forwarding:
     #to them. If excludedServers is not present, votes will be sent to all servers.
     # If onlySendToJoinedServer is true and a player is on one of these servers, NuVotifier will process the vote as if the
     # player was not on the network at all.
+    # An excluded joinedServerFallback is not used, the vote waits until the player joins another server.
     #excludedServers:
     #- server1
     #- server2

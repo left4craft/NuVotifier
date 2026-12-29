@@ -8,6 +8,7 @@ import com.vexsoftware.votifier.model.Vote;
 
 import java.io.CharArrayReader;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
 public abstract class AbstractPluginMessagingForwardingSink implements ForwardingVoteSink {
@@ -40,7 +41,7 @@ public abstract class AbstractPluginMessagingForwardingSink implements Forwardin
                 listener.onForward(v);
             }
         } catch (IOException e) {
-            e.printStackTrace(); // Should never happen.
+            throw new UncheckedIOException(e); // The platform logs it, escaped.
         }
     }
 }

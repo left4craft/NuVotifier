@@ -20,6 +20,8 @@ public class ConfigLoader {
                 throw new RuntimeException("Unable to create the plugin data folder " + pl.getConfigDir());
             }
         }
+        // Do not carry on with the previous configuration if this one cannot be read.
+        spongeConfig = null;
         try {
             File config = new File(pl.getConfigDir(), "config.yml");
             if (!config.exists() && !config.createNewFile()) {

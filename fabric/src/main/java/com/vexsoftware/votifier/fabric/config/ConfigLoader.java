@@ -29,6 +29,8 @@ public class ConfigLoader {
                 throw new RuntimeException("Unable to create the plugin data folder " + pl.getConfigDir());
             }
         }
+        // Do not carry on with the previous configuration if this one cannot be read.
+        fabricConfig = null;
         try {
             File config = new File(pl.getConfigDir(), "nuvotifier.yml");
             if (!config.exists()) {

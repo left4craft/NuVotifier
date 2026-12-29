@@ -74,4 +74,18 @@ public class VoteTest {
         assertNotEquals(v1, new Vote("service", "username", "address1", "1234"));
         assertNotEquals(v1, new Vote("service", "username", "address", "12345"));
     }
+
+    @Test
+    public void testToStringStaysOnOneLine() {
+        String forged = "x\r\nforged";
+        Vote v = new Vote(forged, forged, forged, forged);
+
+        assertEquals(1, v.toString().lines().count());
+        assertEquals("Vote (from:x\\r\\nforged username:x\\r\\nforged address:x\\r\\nforged timeStamp:x\\r\\nforged"
+                + " additionalData:null)", v.toString());
+
+        // Only the log text is escaped.
+        assertEquals(forged, v.getAddress());
+        assertEquals(forged, v.serialize().get("address").getAsString());
+    }
 }

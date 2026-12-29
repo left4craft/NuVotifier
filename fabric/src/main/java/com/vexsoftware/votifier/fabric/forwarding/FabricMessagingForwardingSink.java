@@ -3,6 +3,7 @@ package com.vexsoftware.votifier.fabric.forwarding;
 import com.vexsoftware.votifier.fabric.NuVotifier;
 import com.vexsoftware.votifier.support.forwarding.AbstractPluginMessagingForwardingSink;
 import com.vexsoftware.votifier.support.forwarding.ForwardedVoteListener;
+import com.vexsoftware.votifier.util.LogEscaper;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -45,7 +46,7 @@ public class FabricMessagingForwardingSink extends AbstractPluginMessagingForwar
         try {
             this.handlePluginMessage(payload.data);
         } catch (Exception e) {
-            NuVotifier.LOGGER.error("There was an unknown error when processing a forwarded vote.", e);
+            NuVotifier.LOGGER.error("There was an unknown error when processing a forwarded vote.", LogEscaper.escape(e));
         }
     }
 

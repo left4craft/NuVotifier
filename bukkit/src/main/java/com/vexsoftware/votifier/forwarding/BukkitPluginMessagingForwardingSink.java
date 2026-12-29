@@ -3,6 +3,7 @@ package com.vexsoftware.votifier.forwarding;
 import com.vexsoftware.votifier.NuVotifierBukkit;
 import com.vexsoftware.votifier.support.forwarding.AbstractPluginMessagingForwardingSink;
 import com.vexsoftware.votifier.support.forwarding.ForwardedVoteListener;
+import com.vexsoftware.votifier.util.LogEscaper;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
@@ -37,7 +38,7 @@ public class BukkitPluginMessagingForwardingSink extends AbstractPluginMessaging
         try {
             this.handlePluginMessage(bytes);
         } catch (Exception e) {
-            p.getLogger().log(Level.SEVERE, "There was an unknown error when processing a forwarded vote.", e);
+            p.getLogger().log(Level.SEVERE, "There was an unknown error when processing a forwarded vote.", LogEscaper.escape(e));
         }
     }
 }
